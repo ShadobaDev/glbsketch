@@ -1,0 +1,48 @@
+cmake_minimum_required(VERSION 3.25)
+
+project(glbsketch
+    VERSION 0.1.0
+    DESCRIPTION "Draws a 3D scene (GLB) from a camera as a sketch: lines, shadow and a perspective grid"
+    LANGUAGES C CXX)
+
+option(GLBSKETCH_TESTS "Build the tests" ${PROJECT_IS_TOP_LEVEL})
+option(GLBSKETCH_WERROR "Warnings are errors" ${PROJECT_IS_TOP_LEVEL})
+
+# Reads the GLB container and its JSON: one header, compiled into src/cgltf.c. It has no build of its own.
+include(FetchContent)
+FetchContent_Declare(cgltf
+    URL      https://github.com/jkuhlmann/cgltf/archive/refs/tags/v1.15.zip
+    URL_HASH SHA256=a2f5f6db978fd269a107e9284f4a7bac5d1132cd7cc5e6464e60c8aff81001d1
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+FetchContent_MakeAvailable(cgltf)
+
+# Built from its sources by whoever uses it, so it is static and says nothing of installing.
+add_library(glbsketch STATIC
+    include/glbsketch/scene.hpp
+    src/cgltf.c
+    src/glb_reader.cpp src/glb_reader.hpp
+    src/scene.cpp src/scene_data.hpp
+    src/vector_math.hpp)
+add_library(glbsketch::glbsketch ALIAS glbsketch)
+target_include_directories(glbsketch PUBLIC include)
+target_include_directories(glbsketch SYSTEM PRIVATE "${cgltf_SOURCE_DIR}")
+target_compile_features(glbsketch PUBLIC cxx_std_20)
+set_target_properties(glbsketch PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_EXTENSIONS OFF)
+
+# For our own code; cgltf is compiled as it comes.
+add_library(glbsketch_warnings INTERFACE)
+if(MSVC)
+    target_compile_options(glbsketch_warnings INTERFACE
+        $<$<COMPILE_LANGUAGE:CXX>:/W4 /utf-8 /permissive-> $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<BOOL:${GLBSKETCH_WERROR}>>:/WX>)
+    set_source_files_properties(src/cgltf.c PROPERTIES COMPILE_DEFINITIONS _CRT_SECURE_NO_WARNINGS)
+else()
+    target_compile_options(glbsketch_warnings INTERFACE
+        $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra -Wpedantic -Wshadow -Wconversion>
+        $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<BOOL:${GLBSKETCH_WERROR}>>:-Werror>)
+endif()
+target_link_libraries(glbsketch PRIVATE $<BUILD_INTERFACE:glbsketch_warnings>)
+
+if(GLBSKETCH_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()

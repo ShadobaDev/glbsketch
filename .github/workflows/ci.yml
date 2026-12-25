@@ -1,0 +1,62 @@
+# Builds and tests glbsketch on every supported toolchain, and on Linux once more under the sanitizers: only they see a
+# read past the end of a scene file.
+# Branches run nothing until a pull request is ready for review; each push to it then cancels the run it replaces.
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    types: [ opened, synchronize, reopened, ready_for_review ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    if: ${{ !github.event.pull_request.draft }}
+    name: ${{ matrix.preset }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # windows-2022, not windows-latest: the msvc preset's generator is "Visual Studio 17 2022".
+          - { os: windows-2022,   preset: msvc }
+          - { os: windows-latest, preset: mingw }
+          - { os: ubuntu-24.04,   preset: linux-gcc }
+          - { os: ubuntu-24.04,   preset: linux-asan }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - if: matrix.preset == 'mingw'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+
+      - name: Configure, build, test (MinGW)
+        if: matrix.preset == 'mingw'
+        shell: msys2 {0}
+        run: |
+          cmake --preset mingw
+          cmake --build --preset mingw
+          ctest --preset mingw
+
+      - name: Configure, build, test
+        if: matrix.preset != 'mingw'
+        run: |
+          cmake --preset ${{ matrix.preset }}
+          cmake --build --preset ${{ matrix.preset }}
+          ctest --preset ${{ matrix.preset }}

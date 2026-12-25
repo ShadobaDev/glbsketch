@@ -4,13 +4,13 @@ What glbsketch does and what must not break. It describes the code as it is; wha
 
 ## What it is
 
-A static C++20 library, namespace `glbsketch`. A program hands it a scene file it holds in memory and asks about the scene.
+A static C++20 library, namespace `glbsketch`. A program hands it a scene file it holds in memory and asks for its picture from a camera.
 
 **The library guarantees:** a file is read, or refused with a reason; no other file, no window, no network is ever touched; nothing is
 kept between calls; the same input gives the same answer.
 
-**The program owns:** where scenes are kept, what is done with an answer, and every word about comics, pages and panels: the
-library knows none of them.
+**The program owns:** where scenes and shots are kept, the window, the mouse and keys and how fast one walks, the colours, and every
+word about comics, pages and panels: the library knows none of them.
 
 ## Axes and units
 
@@ -45,6 +45,50 @@ Two objects never have both the same name and the same version, as a program ref
 | no name | `object 3`, by its place |
 | `chair`, `chair` | `chair`, `chair (2)`: two chairs, both drawn |
 | `Mara@sits`, `Mara@sits` | `Mara@sits`, `Mara@sits (2)` |
+
+## A shot
+
+A `Shot` is all that decides a picture of a scene but its size: the camera, the light, which version of each thing is shown and what is
+hidden. It is plain numbers and names, for the program to keep. **Objects are named in it, never numbered**: a scene exported again,
+its objects in another order, is still shown right. A name the scene does not have is passed over; `missingNames()` tells them.
+
+- **Shown** is one version of each thing: the one said, or the scene's first.
+- **Left out** is what is hidden, and **an object the camera stands in**: inside its closed material, as in a table top. Standing in a room
+  is not standing in its walls, even when they are one object. What is left out throws no shadow.
+- **`startingShot()`** gives a shot to begin from: the whole scene from outside, its front wall hidden, or a subject at eye level, from below, from above, close.
+  The subject is the object asked for, else the first the size of a person, else what is in the middle. The camera is put on a side it is seen from.
+
+### The camera
+
+It stands at a point, with its yaw (0 looks along y, more is to the right), pitch (more is up) and roll, in degrees. `width` is what it takes in along
+the picture's longer side, so a tall picture is not a narrow one.
+
+| Lens | Lays the world | Vanishing points |
+|---|---|---|
+| `Straight` | flat; with `keepVerticals`, walls stay upright and the picture is moved instead | 1, 2 or 3, by where it looks |
+| `Panorama` | round a cylinder, bent along the longer side | 4 |
+| `Fisheye` | round a ball, equal areas equal; `width` is across its diagonal | 5 |
+
+`walked()`, `turned()`, `orbited()`, `slid()`, `neared()` and `aimed()` give the camera moved. They are arithmetic: speed and keys are the program's.
+
+### The light
+
+A sun and a lamp, each on or off. A place neither reaches is in shadow; there are no half shadows. The lamp hangs where the shot says, or under the
+object named `lamp`, or under the middle of the ceiling.
+
+## A picture
+
+`draw()` gives, for each pixel, how much **ink**, **shade** and **grid** is on it, 0 to 255, each apart: the program colours them, and
+can leave one out without drawing again. Where nothing is seen, there is nothing of any.
+
+- **Ink:** a line where one thing stands before another, where two pieces of a mesh meet, and, paler, along an edge within one. Two flat faces in one plane
+  are one wall, whatever pieces it is made of: no line parts them.
+- **Grid:** half a metre to a square, on flat surfaces.
+- **`fineness`** is how many rays go across a pixel and down it: 1 while the camera moves, 2 to keep.
+- **The same input gives the same picture,** however many threads draw it. A picture of any height takes no more than about 200 MB while it is drawn.
+- **It stops** within a few rows when asked to (`std::stop_token`), and then gives nothing.
+
+`seenAt()` tells what object is at a point of the picture, where on it, and how far.
 
 ## A file is not trusted
 

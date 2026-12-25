@@ -108,6 +108,9 @@ public:
     [[nodiscard]] std::size_t triangleCount() const noexcept;          //!< Of all of them; at least one.
     [[nodiscard]] Box box() const noexcept;                            //!< Round them all.
 
+    /// For the library itself: what a program needs of it, the functions of shot.hpp and drawing.hpp say.
+    [[nodiscard]] const SceneData& data() const noexcept { return *m_data; }
+
 private:
     explicit Scene(std::shared_ptr<const SceneData> data) noexcept;
 

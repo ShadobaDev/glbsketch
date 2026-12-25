@@ -42,6 +42,9 @@ constexpr char k_versionMark = '@';
 /// A triangle whose sides span less than this (square metres) has no size: a hundredth of a millimetre by itself.
 constexpr float k_leastSpan = 1e-10f;
 
+/// A corner's normal this near (a cosine) to its triangle's own belongs to a flat face, not to a round one.
+constexpr float k_flat = 0.9999f;
+
 /// A position or a normal is this many numbers.
 constexpr std::size_t k_axes = 3;
 
@@ -135,6 +138,7 @@ public:
             grow(m_out.box, o.box.low);
             grow(m_out.box, o.box.high);
         }
+        m_out.tree = RayTree(m_out.triangles);
         return std::move(m_out);
     }
 
@@ -328,6 +332,8 @@ private:
                 out.normals[c] = isFinite(n) && dot(n, n) > 0 ? n : span * (1 / size);
                 grow(box, out.corners[c]);
             }
+            const Vec3 own = span * (1 / size);
+            m_out.flat.push_back(std::ranges::all_of(out.normals, [&](Vec3 n) { return std::fabs(dot(n, own)) > k_flat; }));
             m_out.triangles.push_back(out);
         }
     }

@@ -1,0 +1,76 @@
+/**
+ * \file include/glbsketch/drawing.hpp
+ * \brief Draws a shot, and tells what is at a point of its picture.
+ *
+ * SPDX-License-Identifier: MIT
+ *
+ * \author ShadobaDev <shadobadev@gmail.com>
+ * \date 2026-12-25
+ *
+ * \copyright Copyright (c) 2026 Bartlomiej Mucha <shadobadev@gmail.com>
+ */
+
+#ifndef GLBSKETCH_DRAWING_HPP
+#define GLBSKETCH_DRAWING_HPP
+
+#include <glbsketch/scene.hpp>
+#include <glbsketch/shot.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <stop_token>
+#include <vector>
+
+namespace glbsketch {
+
+/// How a picture is drawn. The defaults are for one to keep; `fineness = 1` for one that is gone in a moment.
+struct DrawOptions {
+    int      width    = 1600; //!< In pixels.
+    int      height   = 900;
+    int      fineness = 2;     //!< So many rays across a pixel and down it, 1 to 8: more are smoother, and slower by their square.
+    float    line     = 1.5f;  //!< The lines' width in pixels.
+    bool     shade    = true;
+    bool     grid     = false; //!< The perspective grid, half a metre to a square, on the flat surfaces.
+    unsigned threads  = 0;     //!< 0: as many as the computer has, but for two.
+};
+
+/**
+ * \brief A picture as its parts, to be coloured by the program: how much of each is on a pixel, 0 to 255.
+ *
+ * Row by row from the top, a byte to a pixel. A part not asked for is empty.
+ */
+struct Drawing {
+    int                       width = 0, height = 0;
+    std::vector<std::uint8_t> ink;   //!< The lines.
+    std::vector<std::uint8_t> shade; //!< The shadow.
+    std::vector<std::uint8_t> grid;
+};
+
+/**
+ * \brief Draws \p shot of \p scene.
+ *
+ * The same scene, shot and options give the same picture, however many threads draw it.
+ *
+ * \param stop Asked to stop, it gives up within a few rows: the camera has moved on.
+ * \return Nothing when it was stopped.
+ * \throws std::invalid_argument for a size, fineness or line that cannot be drawn.
+ */
+[[nodiscard]] std::optional<Drawing> draw(const Scene& scene, const Shot& shot, const DrawOptions& options, std::stop_token stop = {});
+
+/// What is at a point of a picture.
+struct Seen {
+    std::size_t object = 0;   //!< Its place in Scene::objects().
+    Vec3        point;        //!< Where on it.
+    float       distance = 0; //!< From the camera, in metres.
+};
+
+/**
+ * \brief What of \p shot is at (\p x, \p y) of its picture, from 0, 0 at the upper left to 1, 1.
+ * \param aspect The picture's width by its height.
+ */
+[[nodiscard]] std::optional<Seen> seenAt(const Scene& scene, const Shot& shot, float aspect, float x, float y);
+
+} // namespace glbsketch
+
+#endif // GLBSKETCH_DRAWING_HPP

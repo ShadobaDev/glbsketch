@@ -6,6 +6,7 @@ project(glbsketch
     LANGUAGES C CXX)
 
 option(GLBSKETCH_TESTS "Build the tests" ${PROJECT_IS_TOP_LEVEL})
+option(GLBSKETCH_TOOL "Build the command-line tool" ${PROJECT_IS_TOP_LEVEL})
 option(GLBSKETCH_WERROR "Warnings are errors" ${PROJECT_IS_TOP_LEVEL})
 
 # Reads the GLB container and its JSON: one header, compiled into src/cgltf.c. It has no build of its own.
@@ -18,15 +19,27 @@ FetchContent_MakeAvailable(cgltf)
 
 # Built from its sources by whoever uses it, so it is static and says nothing of installing.
 add_library(glbsketch STATIC
+    include/glbsketch/camera.hpp
+    include/glbsketch/drawing.hpp
     include/glbsketch/scene.hpp
+    include/glbsketch/shot.hpp
+    src/camera.cpp
     src/cgltf.c
+    src/drawing.cpp
     src/glb_reader.cpp src/glb_reader.hpp
+    src/ray_tree.cpp src/ray_tree.hpp
+    src/rays.cpp src/rays.hpp
     src/scene.cpp src/scene_data.hpp
+    src/shot_objects.cpp src/shot_objects.hpp
+    src/starting_shot.cpp
+    src/triangle.hpp
     src/vector_math.hpp)
 add_library(glbsketch::glbsketch ALIAS glbsketch)
 target_include_directories(glbsketch PUBLIC include)
 target_include_directories(glbsketch SYSTEM PRIVATE "${cgltf_SOURCE_DIR}")
 target_compile_features(glbsketch PUBLIC cxx_std_20)
+find_package(Threads REQUIRED)
+target_link_libraries(glbsketch PRIVATE Threads::Threads)
 set_target_properties(glbsketch PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_EXTENSIONS OFF)
 
 # For our own code; cgltf is compiled as it comes.
@@ -41,6 +54,12 @@ else()
         $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<BOOL:${GLBSKETCH_WERROR}>>:-Werror>)
 endif()
 target_link_libraries(glbsketch PRIVATE $<BUILD_INTERFACE:glbsketch_warnings>)
+
+if(GLBSKETCH_TOOL)
+    add_executable(glbsketch-tool tools/glbsketch.cpp)
+    set_target_properties(glbsketch-tool PROPERTIES OUTPUT_NAME glbsketch)
+    target_link_libraries(glbsketch-tool PRIVATE glbsketch::glbsketch glbsketch_warnings)
+endif()
 
 if(GLBSKETCH_TESTS)
     enable_testing()

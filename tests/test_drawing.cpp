@@ -1,0 +1,407 @@
+/**
+ * \file tests/test_drawing.cpp
+ * \brief Shots and their pictures: cameras, lenses, what is shown, lines, shadow, grid.
+ *
+ * SPDX-License-Identifier: MIT
+ *
+ * \copyright Copyright (c) 2026 Bartlomiej Mucha <shadobadev@gmail.com>
+ */
+
+#include "glb_builder.hpp"
+
+#include <glbsketch/drawing.hpp>
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <numeric>
+#include <stop_token>
+#include <string>
+#include <vector>
+
+using namespace glbsketch;
+
+namespace {
+
+constexpr float k_near = 1e-3f; //!< Metres, or a share of the picture.
+
+/// A room of four walls with a floor, a table in it, a door with two versions and somebody standing.
+Scene room()
+{
+    GlbBuilder b;
+    b.box("floor", {-3, -3, -.1f}, {3, 3, 0});
+    b.box("front wall", {-3, -3.1f, 0}, {3, -3, 2.5f});
+    b.box("back wall", {-3, 3, 0}, {3, 3.1f, 2.5f});
+    b.box("left wall", {-3.1f, -3, 0}, {-3, 3, 2.5f});
+    b.box("right wall", {3, -3, 0}, {3.1f, 3, 2.5f});
+    b.box("table", {-.5f, -.5f, .7f}, {.5f, .5f, .8f});
+    b.box("door@shut", {1, 2.9f, 0}, {2, 3, 2});
+    b.box("door@open", {1, 2, 0}, {1.1f, 3, 2});
+    b.box("Mara@stands", {-2, 1, 0}, {-1.5f, 1.4f, 1.7f});
+    b.box("Mara@waves", {-2, 1, 0}, {-1.5f, 1.4f, 1.9f});
+    return Scene::read(b.write());
+}
+
+Scene oneBox()
+{
+    GlbBuilder b;
+    b.box("box", {-1, 4, -1}, {1, 6, 1});
+    return Scene::read(b.write());
+}
+
+std::vector<std::string> drawn(const Scene& s, const Shot& shot)
+{
+    std::vector<std::string> out;
+    for (const std::size_t i : drawnObjects(s, shot))
+        out.push_back(s.objects()[i].name + (s.objects()[i].version.empty() ? "" : "@" + s.objects()[i].version));
+    return out;
+}
+
+bool has(const std::vector<std::string>& in, const std::string& what)
+{
+    return std::ranges::find(in, what) != in.end();
+}
+
+/// Where something is in a row or a column of a picture: the pixels with any of it.
+std::vector<int> marksInRow(const std::vector<std::uint8_t>& part, int width, int y)
+{
+    std::vector<int> out;
+    for (int x = 0; x < width; ++x)
+        if (part[static_cast<std::size_t>(y * width + x)] > 0)
+            out.push_back(x);
+    return out;
+}
+
+DrawOptions small(int width, int height)
+{
+    DrawOptions o;
+    o.width    = width;
+    o.height   = height;
+    o.fineness = 1;
+    o.line     = 1;
+    return o;
+}
+
+void expectNear(Vec3 a, Vec3 b)
+{
+    EXPECT_NEAR(a.x, b.x, k_near);
+    EXPECT_NEAR(a.y, b.y, k_near);
+    EXPECT_NEAR(a.z, b.z, k_near);
+}
+
+} // namespace
+
+TEST(Camera, ItWalksAlongTheFloorAndTurnsOnTheSpot)
+{
+    Camera c;
+    c.yaw   = 90;
+    c.pitch = -40;
+    expectNear(walked(c, 2, 0, 0).at, {2, 0, 0});
+    expectNear(walked(c, 0, 1, 3).at, {0, -1, 3});
+    const Camera round = turned(c, 100, 200);
+    EXPECT_NEAR(round.yaw, -170, k_near);
+    EXPECT_NEAR(round.pitch, k_steepest, k_near);
+    expectNear(round.at, c.at);
+    expectNear(slid(Camera{}, 1, 2).at, {1, 0, 2});
+}
+
+TEST(Camera, GoingRoundAThingKeepsItInItsPlace)
+{
+    const Scene s = oneBox();
+    Shot        shot;
+    shot.camera.at    = {.3f, 0, .2f};
+    const auto before = seenAt(s, shot, 1.5f, .55f, .45f);
+    ASSERT_TRUE(before);
+    shot.camera      = orbited(shot.camera, before->point, 20, -15);
+    const auto after = seenAt(s, shot, 1.5f, .55f, .45f);
+    ASSERT_TRUE(after);
+    expectNear(after->point, before->point);
+    EXPECT_NEAR(after->distance, before->distance, k_near);
+
+    const Camera nearer = neared(shot.camera, after->point, .5f);
+    shot.camera         = nearer;
+    EXPECT_NEAR(seenAt(s, shot, 1.5f, .55f, .45f)->distance, before->distance / 2, k_near);
+    EXPECT_GT(std::hypot(neared(nearer, after->point, 5).at.x - after->point.x, neared(nearer, after->point, 5).at.y - after->point.y), 0) << "never into it";
+    expectNear(neared(nearer, nearer.at, 1).at, nearer.at);
+}
+
+TEST(Lens, EachLaysTheWorldOnThePictureItsOwnWay)
+{
+    const Scene s = oneBox();
+    Shot        shot;
+    const auto  point = [&](float aspect, float x, float y) {
+        const auto seen = seenAt(s, shot, aspect, x, y);
+        return seen ? seen->point : Vec3{99, 99, 99};
+    };
+    // The box's front is at 4 m: with 90 degrees across, the picture is 8 m wide there.
+    shot.camera.width = 90;
+    expectNear(point(2, .5f, .5f), {0, 4, 0});
+    expectNear(point(2, .6f, .5f), {.8f, 4, 0});
+    expectNear(point(2, .5f, .3f), {0, 4, .8f});
+    expectNear(point(.5f, .5f, .4f), {0, 4, .8f}); // a tall one: 90 degrees down
+    shot.camera.roll = 90;
+    expectNear(point(1, .6f, .5f), {0, 4, .8f});
+    shot.camera.roll = 0;
+
+    shot.camera.lens = Lens::Panorama; // a tenth of 90 degrees to the right
+    expectNear(point(2, .6f, .5f), {4 * std::tan(9 * 3.14159265f / 180), 4, 0});
+    expectNear(point(.5f, .5f, .4f), {0, 4, 4 * std::tan(9 * 3.14159265f / 180)});
+
+    shot.camera.lens  = Lens::Fisheye; // its corner is half of what it takes in
+    shot.camera.width = 24;
+    const Vec3 corner = point(1, 0, 0);
+    EXPECT_NEAR(std::hypot(corner.x, corner.z), 4 * std::tan(12 * 3.14159265f / 180), k_near);
+    expectNear(point(1, .5f, .5f), {0, 4, 0});
+}
+
+TEST(Lens, KeptVerticalsStayUpright)
+{
+    const Scene s = oneBox();
+    Shot        shot;
+    shot.camera.pitch = -10;
+    const auto left   = [&](int row) {
+        const auto marks = marksInRow(draw(s, shot, small(200, 200))->ink, 200, row);
+        return marks.empty() ? -1 : marks.front();
+    };
+    EXPECT_NE(left(50), left(100));
+    shot.camera.keepVerticals = true;
+    EXPECT_EQ(left(50), left(100));
+}
+
+TEST(Shot, OneVersionOfEachThingIsShownUnlessHidden)
+{
+    const Scene s = room();
+    Shot        shot;
+    shot.camera.at = {0, -2, 1.5f};
+    auto now       = drawn(s, shot);
+    EXPECT_TRUE(has(now, "door@shut") && !has(now, "door@open") && has(now, "Mara@stands") && has(now, "table"));
+    shot.versions = {{"door", "open"}, {"door", "ajar"}, {"ghost", "seen"}, {"Mara", "waves"}};
+    shot.hidden   = {"Mara", "table", "nobody"};
+    now           = drawn(s, shot);
+    EXPECT_TRUE(!has(now, "door@shut") && has(now, "door@open") && !has(now, "Mara@waves") && !has(now, "table") && has(now, "floor"));
+    EXPECT_EQ(missingNames(s, shot), (std::vector<std::string>{"door@ajar", "ghost@seen", "nobody"}));
+}
+
+TEST(Shot, WhatTheCameraStandsInIsNotDrawn)
+{
+    const Scene s = room();
+    Shot        shot;
+    shot.camera.at = {.1f, .2f, .75f};
+    EXPECT_FALSE(has(drawn(s, shot), "table"));
+    EXPECT_TRUE(has(drawn(s, shot), "floor"));
+    shot.camera.at = {.1f, .2f, .9f};
+    EXPECT_TRUE(has(drawn(s, shot), "table"));
+
+    GlbBuilder hall; // one object for the whole room: standing in it is not standing in its walls
+    std::string parts;
+    for (const float x : {-2.f, 2.f})
+        parts += std::to_string(hall.node("\"mesh\":" + std::to_string(hall.box({x, -2, 0}, {x + .1f, 2, 2})), false)) + ",";
+    parts.pop_back();
+    hall.node("\"name\":\"hall\",\"children\":[" + parts + "]");
+    hall.box("cup", {0, 1, 0}, {.1f, 1.1f, .1f});
+    shot.camera.at = {0, 0, 1};
+    EXPECT_EQ(drawn(Scene::read(hall.write()), shot), (std::vector<std::string>{"hall", "cup"}));
+}
+
+TEST(Shot, AStartSeesItsSubject)
+{
+    const Scene s = room();
+    for (const Start start : {Start::EyeLevel, Start::Low, Start::Above, Start::Close})
+        for (const char* subject : {"", "table"}) {
+            Shot from;
+            from.versions = {{"Mara", "waves"}};
+            const Shot shot = startingShot(s, start, 1.6f, from, subject);
+            const auto seen = seenAt(s, shot, 1.6f, .5f, .5f);
+            ASSERT_TRUE(seen);
+            EXPECT_EQ(s.objects()[seen->object].name, *subject ? "table" : "Mara") << static_cast<int>(start);
+            EXPECT_EQ(shot.versions.size(), 1u) << "what was chosen stays chosen";
+            EXPECT_GT(shot.camera.at.y, -3) << "in the room, not behind its wall";
+        }
+    const Shot whole = startingShot(s, Start::Whole, 1.6f);
+    EXPECT_EQ(whole.hidden, std::vector<std::string>{"front wall"});
+    EXPECT_LT(whole.camera.at.y, -3.1f);
+    EXPECT_EQ(startingShot(s, Start::Whole, 1.6f, whole).hidden.size(), 1u);
+    EXPECT_LT(startingShot(s, Start::Whole, .5f).camera.at.y, whole.camera.at.y) << "from farther, to fit a narrow picture";
+    // With nobody there, what is in the middle, or the middle itself.
+    Shot nobody;
+    nobody.hidden = {"Mara", "door"};
+    const Shot at = startingShot(s, Start::EyeLevel, 1.6f, nobody);
+    EXPECT_GT(at.camera.at.y, -3);
+    EXPECT_EQ(at.hidden.size(), 2u);
+    EXPECT_TRUE(seenAt(oneBox(), startingShot(oneBox(), Start::EyeLevel, 1.6f), 1.6f, .5f, .5f));
+}
+
+TEST(Draw, LinesGoRoundThingsAndAlongTheirEdges)
+{
+    const Scene s = oneBox();
+    Shot        shot;
+    shot.camera.width = 90;
+    // The front, 2 m of the 8 m the picture is wide there: a quarter, from three eighths on.
+    const auto d = draw(s, shot, small(800, 400));
+    ASSERT_TRUE(d);
+    ASSERT_EQ(d->ink.size(), 800u * 400u);
+    EXPECT_TRUE(d->grid.empty());
+    EXPECT_EQ(marksInRow(d->ink, 800, 200), (std::vector<int>{299, 499}));
+    EXPECT_EQ(d->ink[200 * 800 + 299], 255);
+
+    shot.camera.at = {2, 0, 0}; // now its right side too: an edge between them, paler
+    const auto side = draw(s, shot, small(800, 400));
+    const auto row  = marksInRow(side->ink, 800, 200);
+    ASSERT_EQ(row.size(), 3u);
+    EXPECT_LT(side->ink[static_cast<std::size_t>(200 * 800 + row[1])], 255);
+
+    DrawOptions wide = small(800, 400);
+    wide.line        = 4;
+    EXPECT_EQ(marksInRow(draw(s, shot, wide)->ink, 800, 200).size(), 12u);
+}
+
+TEST(Draw, AWallOfTwoPiecesHasNoSeam)
+{
+    GlbBuilder b;
+    b.box("left half", {-4, 4, -4}, {0, 5, 4});
+    b.box("right half", {0, 4, -4}, {4, 5, 4});
+    b.box("shelf", {-4, 3.8f, 1}, {4, 4, 1.1f});
+    const Scene s = Scene::read(b.write());
+    Shot        shot;
+    const auto  d = draw(s, shot, small(300, 300));
+    EXPECT_TRUE(marksInRow(d->ink, 300, 200).empty());
+    EXPECT_GT(std::ranges::max(d->ink), 0) << "the shelf has its lines";
+}
+
+TEST(Draw, ShadowLiesWhereNoLightReaches)
+{
+    GlbBuilder b;
+    b.box("floor", {-10, -10, -1}, {10, 10, 0});
+    b.box("roof", {-1, 4, 2}, {1, 6, 2.1f});
+    const Scene s = Scene::read(b.write());
+    Shot        shot;
+    shot.camera = aimed(Camera{{0, -2, 1.5f}}, {0, 5, 0});
+    shot.light  = {true, 0, 90, false, std::nullopt}; // the sun right above
+    const auto shadeAt = [&](Vec3 p) {
+        constexpr int k_side  = 200;
+        float         nearest = .1f; // metres: about what a pixel holds there
+        int           found   = -1;
+        const auto    d       = draw(s, shot, small(k_side, k_side));
+        for (int y = 0; y < k_side; ++y)
+            for (int x = 0; x < k_side; ++x)
+                if (const auto seen = seenAt(s, shot, 1, (static_cast<float>(x) + .5f) / k_side, (static_cast<float>(y) + .5f) / k_side)) {
+                    const float off = std::hypot(seen->point.x - p.x, seen->point.y - p.y, seen->point.z - p.z);
+                    if (off < nearest) {
+                        nearest = off;
+                        found   = d->shade[static_cast<std::size_t>(y * k_side + x)];
+                    }
+                }
+        return found;
+    };
+    EXPECT_EQ(shadeAt({0, 5, 0}), 255) << "under the roof";
+    EXPECT_EQ(shadeAt({1.5f, 5, 0}), 0);
+    shot.light.lamp   = true;
+    shot.light.lampAt = Vec3{0, 5, 1.5f};
+    EXPECT_EQ(shadeAt({0, 5, 0}), 0) << "a lamp hangs there";
+    shot.light.sun = false;
+    EXPECT_EQ(shadeAt({0, 5, 0}), 0);
+    shot.light.lamp = false;
+    EXPECT_EQ(shadeAt({1.5f, 5, 0}), 255) << "no light at all";
+}
+
+TEST(Draw, ASheetIsLitTheSameFromBehind)
+{
+    GlbBuilder b; // facing +y, away from the camera and the lamp behind it
+    const int  points = b.points({-1, -1, -4, -1, 1, -4, 1, 1, -4}), normals = b.points({0, 0, -1, 0, 0, -1, 0, 0, -1});
+    b.meshes += "{\"primitives\":[{\"attributes\":{\"POSITION\":" + std::to_string(points) + ",\"NORMAL\":" + std::to_string(normals) + "}}]},";
+    b.node("\"mesh\":0");
+    Shot shot;
+    shot.light = {false, 0, 0, true, Vec3{0, 0, 0}};
+    const auto d = draw(Scene::read(b.write()), shot, small(100, 100));
+    EXPECT_EQ(d->shade[52 * 100 + 48], 0);
+}
+
+TEST(Draw, TheLampHangsUnderTheObjectOfThatName)
+{
+    const auto lit = [](bool lamp) {
+        GlbBuilder b;
+        b.box("floor", {-3, -3, -1}, {3, 3, 0});
+        b.box("ceiling", {-3, -3, 3}, {3, 3, 4});
+        b.box("screen", {-3, .4f, 0}, {3, .5f, 3}); // between the middle and the lamp
+        if (lamp)
+            b.box("lamp", {1, 2, 2}, {1.2f, 2.2f, 2.2f});
+        const Scene s = Scene::read(b.write());
+        Shot        shot;
+        shot.camera    = aimed(Camera{{0, 1, 2}}, {0, 2, 0});
+        shot.light.sun = false;
+        const auto d   = draw(s, shot, small(50, 50));
+        return d->shade[25 * 50 + 25] == 0;
+    };
+    EXPECT_TRUE(lit(true));
+    EXPECT_FALSE(lit(false)) << "it is in the middle, behind the screen";
+}
+
+TEST(Draw, TheGridIsHalfAMetreToASquare)
+{
+    GlbBuilder b;
+    b.box("wall", {-10, 4, -10}, {10, 5, 10});
+    const Scene s = Scene::read(b.write());
+    Shot        shot;
+    shot.camera.width = 90; // 8 m of it across 800 pixels
+    DrawOptions o     = small(800, 800);
+    o.grid            = true;
+    const auto d      = draw(s, shot, o);
+    const auto row    = marksInRow(d->grid, 800, 425);
+    ASSERT_GE(row.size(), 14u);
+    for (std::size_t i = 1; i < row.size(); ++i)
+        EXPECT_NEAR(row[i] - row[i - 1], 50, 1);
+    EXPECT_EQ(std::accumulate(d->ink.begin(), d->ink.end(), 0), 0);
+}
+
+TEST(Draw, ItIsTheSameHoweverManyThreadsAndBands)
+{
+    const Scene s = room();
+    Shot        shot;
+    shot.camera = aimed(Camera{{1.5f, -2.5f, 1.6f}}, {-1, 1, .8f});
+    DrawOptions o;
+    o.width = 700;
+    o.height = 3000; // more rays than one band holds
+    o.line   = 3;
+    o.grid   = true;
+    o.threads       = 1;
+    const auto one  = draw(s, shot, o);
+    o.threads       = 7;
+    const auto many = draw(s, shot, o);
+    EXPECT_EQ(one->ink, many->ink);
+    EXPECT_EQ(one->shade, many->shade);
+    EXPECT_EQ(one->grid, many->grid);
+
+    // A band begins at row 4 000 000 / 1400 / 2: the lines cross it as they do elsewhere.
+    int broken = 0;
+    for (int y = 1400; y < 1460; ++y)
+        for (int x = 0; x < 700; ++x) {
+            const auto at = [&](int row) { return one->ink[static_cast<std::size_t>(row * 700 + x)]; };
+            broken += at(y) == 0 && at(y - 1) > 0 && at(y + 1) > 0;
+        }
+    EXPECT_EQ(broken, 0);
+}
+
+TEST(Draw, ItStopsWhenAskedAndRefusesWhatCannotBeDrawn)
+{
+    const Scene      s = oneBox();
+    std::stop_source stop;
+    EXPECT_TRUE(draw(s, {}, small(40, 40), stop.get_token()));
+    stop.request_stop();
+    EXPECT_FALSE(draw(s, {}, small(40, 40), stop.get_token()));
+
+    DrawOptions bare = small(40, 40);
+    bare.shade       = false;
+    EXPECT_TRUE(draw(s, {}, bare)->shade.empty());
+    EXPECT_TRUE(draw(s, {}, small(1, 1)));
+
+    for (const auto& [width, height, fineness, line] : {std::tuple{0, 9, 1, 1.f}, {9, -1, 1, 1.f}, {9, 9, 0, 1.f}, {9, 9, 9, 1.f}, {9, 9, 1, 0.f}, {9, 9, 1, 25.f}, {9, 9, 1, std::nanf("")}}) {
+        DrawOptions o = small(width, height);
+        o.fineness    = fineness;
+        o.line        = line;
+        EXPECT_THROW((void)draw(s, {}, o), std::invalid_argument);
+    }
+    Shot away;
+    away.camera.yaw = 180;
+    EXPECT_FALSE(seenAt(s, away, 1, .5f, .5f));
+}

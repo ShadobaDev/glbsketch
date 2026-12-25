@@ -13,18 +13,24 @@ of a comic before drawing it.
 
 ## Status
 
-**In development, nothing released yet.** Reading a scene works; drawing it is next. What is planned is in
+**In development, nothing released yet.** It reads and draws scenes; its lines are being tidied. What is left is in
 [docs/TODO.md](docs/TODO.md).
 
 ## Example
 
 ```cpp
-#include <glbsketch/scene.hpp>
+#include <glbsketch/drawing.hpp>
 
 try {
     const auto scene = glbsketch::Scene::read(bytes);   // the file, held in memory
-    for (const glbsketch::Object& o : scene.objects())
-        std::cout << o.name << ' ' << o.version << ", " << o.box.high.z << " m tall at the top\n";
+
+    // Somebody in it at eye level; then a step to the right, looking down a little, the door open.
+    glbsketch::Shot shot = glbsketch::startingShot(scene, glbsketch::Start::EyeLevel, 16 / 9.f);
+    shot.camera   = glbsketch::turned(glbsketch::walked(shot.camera, 0, 0.5f, 0), 0, -5);
+    shot.versions = {{"door", "open"}};
+
+    const auto drawing = glbsketch::draw(scene, shot, {.width = 1600, .height = 900});
+    // drawing->ink, ->shade: how much of each is on every pixel, 0 to 255. Paint them as you like.
 } catch (const glbsketch::SceneError& e) {
     std::cout << e.what() << '\n';                      // a sentence for the person who chose the file
 }

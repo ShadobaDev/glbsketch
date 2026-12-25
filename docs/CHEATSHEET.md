@@ -16,4 +16,17 @@ ctest --preset mingw
 ```
 
 The first configuration downloads cgltf, and GoogleTest unless the system has it. Built as part of another project, only the library is built;
-`-DGLBSKETCH_TESTS=ON` adds the tests.
+`-DGLBSKETCH_TESTS=ON` adds the tests, `-DGLBSKETCH_TOOL=ON` the tool.
+
+## The command-line tool
+
+For looking at a scene without a program of one's own. `glbsketch --help` tells the rest.
+
+```bash
+build/mingw/glbsketch kitchen.glb                                    # what is in it
+build/mingw/glbsketch kitchen.glb eye.png                            # somebody in it, at eye level
+build/mingw/glbsketch kitchen.glb low.png --start low --size 1000x1600 --show door@open --hide "front wall"
+build/mingw/glbsketch kitchen.glb wide.png --lens panorama --width 150 --at 2.1,0.5,1.45 --yaw 28
+```
+
+With `msvc` it is in `build/msvc/RelWithDebInfo/`.

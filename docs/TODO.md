@@ -20,10 +20,7 @@ work happens in.
 ## Before the first release: 0.1.0
 
 - [x] **Reading a scene:** objects, versions, sizes, limits; a wrong file refused with its reason.
-- [ ] **Drawing it.** From a camera with a straight, panorama or fisheye lens: how much ink, shadow and grid is on each
-  pixel, apart from one another. The shown version of each object, hidden objects, an object the camera stands in left out.
-  What is under a point of the picture. Starting shots, and the camera's steps and turns. A picture can be stopped halfway.
-- [ ] **A command-line tool** that draws a scene into a PNG, to look at one without a program of one's own.
+- [x] **Drawing it:** lenses, lines, shadow, grid, versions, hidden objects, starting shots, the camera's moves; a command-line tool.
 - [ ] **Tidy lines:** no specks where two faces lie in one place, no doubled lines where parts of an object cut into each other.
 - [ ] **Speed** measured on a scene of about 85 000 triangles, also on four threads.
 - [ ] The release workflow and how to release (`docs/GITHUB-RELEASE.md`).

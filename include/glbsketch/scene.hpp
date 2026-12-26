@@ -55,6 +55,7 @@ struct Limits {
     std::size_t bytes     = std::size_t{256} << 20; //!< Of the file.
     std::size_t triangles = 2'000'000;              //!< In the scene, a mesh used twice counted twice.
     std::size_t parts     = 100'000;                //!< Meshes' pieces, counted the same way.
+    std::size_t memory    = std::size_t{512} << 20; //!< In bytes, for the file's description while it is read: a short text can ask for much.
 };
 
 /// Why a file was not read. what() says it in a sentence, for the person who chose the file.
@@ -101,12 +102,16 @@ public:
      * \param glb    The file's bytes; not needed once it returns.
      * \param limits What it may hold at most.
      * \throws SceneError when it is not read. Nothing outside \p glb is ever opened.
+     * \throws std::bad_alloc when the computer has no memory left for a scene within the limits.
      */
     [[nodiscard]] static Scene read(std::span<const std::byte> glb, const Limits& limits = {});
 
     [[nodiscard]] const std::vector<Object>& objects() const noexcept; //!< In the file's order; at least one.
     [[nodiscard]] std::size_t triangleCount() const noexcept;          //!< Of all of them; at least one.
     [[nodiscard]] Box box() const noexcept;                            //!< Round them all.
+
+    /// For the library itself: what a program needs of it, the functions of shot.hpp and drawing.hpp say.
+    [[nodiscard]] const SceneData& data() const noexcept { return *m_data; }
 
 private:
     explicit Scene(std::shared_ptr<const SceneData> data) noexcept;

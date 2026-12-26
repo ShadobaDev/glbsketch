@@ -4,13 +4,13 @@ What glbsketch does and what must not break. It describes the code as it is; wha
 
 ## What it is
 
-A static C++20 library, namespace `glbsketch`. A program hands it a scene file it holds in memory and asks about the scene.
+A static C++20 library, namespace `glbsketch`. A program hands it a scene file it holds in memory and asks for its picture from a camera.
 
 **The library guarantees:** a file is read, or refused with a reason; no other file, no window, no network is ever touched; nothing is
 kept between calls; the same input gives the same answer.
 
-**The program owns:** where scenes are kept, what is done with an answer, and every word about comics, pages and panels: the
-library knows none of them.
+**The program owns:** where scenes and shots are kept, the window, the mouse and keys and how fast one walks, the colours, and every
+word about comics, pages and panels: the library knows none of them.
 
 ## Axes and units
 
@@ -29,13 +29,13 @@ once.
 
 ### Objects
 
-An object is a node at the top of the scene with all that hangs on it; one with nothing to draw is left out. A single node that holds
+An object is a node at the top of the scene with all that hangs on it; one with nothing to draw is left out (a camera, a mesh of lines). A single node that holds
 all the others and has no mesh of its own is the exporter's wrapping: the nodes in it are the objects, wherever it puts them. A single node round a single
 mesh is an object with that node's name.
 
 ### Names and versions
 
-`door@open` is the object `door` in its version `open`; spaces round either are dropped. Objects of one name are versions of one
+`door@open` is the object `door` in its version `open`; spaces round either are dropped. Names are always UTF-8: what is no character in the file becomes U+FFFD. Objects of one name are versions of one
 thing, of which a picture shows one; `door` beside `door@open` is a version too, the one with no name.
 
 Two objects never have both the same name and the same version, as a program refers to them by these words:
@@ -46,20 +46,69 @@ Two objects never have both the same name and the same version, as a program ref
 | `chair`, `chair` | `chair`, `chair (2)`: two chairs, both drawn |
 | `Mara@sits`, `Mara@sits` | `Mara@sits`, `Mara@sits (2)` |
 
+## A shot
+
+A `Shot` is all that decides a picture of a scene but its size: the camera, the light, which version of each thing is shown and what is
+hidden. It is plain numbers and names, for the program to keep. **Objects are named in it, never numbered**: a scene exported again,
+its objects in another order, is still shown right. A name the scene does not have is passed over; `missingNames()` tells them.
+
+- **Shown** is one version of each thing: the one said, or the scene's first.
+- **Left out** is what is hidden, and **an object the camera stands in**: inside its closed material, as in a table top. Standing in a room
+  is not standing in its walls, even when they are one object. What is left out throws no shadow.
+- **`startingShot()`** gives a shot to begin from: the whole scene from outside, its front wall hidden, or a subject at eye level, from below, from above, close.
+  The subject is the object asked for, else the first the size of a person, else what is in the middle. The camera is put on a side it is seen from.
+
+### The camera
+
+It stands at a point, with its yaw (0 looks along y, more is to the right), pitch (more is up) and roll, in degrees. `width` is what it takes in along
+the picture's longer side, so a tall picture is not a narrow one.
+
+| Lens | Lays the world | Vanishing points |
+|---|---|---|
+| `Straight` | flat; with `keepVerticals`, walls stay upright and the picture is moved instead | 1, 2 or 3, by where it looks |
+| `Panorama` | round a cylinder, bent along the longer side | 4 |
+| `Fisheye` | round a ball, equal areas equal; `width` is across its diagonal | 5 |
+
+`walked()`, `turned()`, `orbited()`, `slid()`, `neared()` and `aimed()` give the camera moved. They are arithmetic: speed and keys are the program's.
+
+### The light
+
+A sun and a lamp, each on or off. A place neither reaches is in shadow; there are no half shadows. The lamp hangs where the shot says, or under the
+object named `lamp`, or under the middle of the ceiling.
+
+## A picture
+
+`draw()` gives, for each pixel, how much **ink**, **shade** and **grid** is on it, 0 to 255, each apart: the program colours them, and
+can leave one out without drawing again. Where nothing is seen, there is nothing of any.
+
+- **Ink:** a line where one thing stands before another, where two pieces of a mesh meet, and, paler, along an edge within one. Two flat faces in one plane
+  are one wall, whatever pieces it is made of: no line parts them. An edge that ends in another surface, and a thing that is there twice, leave no specks.
+- **Two lines that would run together are one:** where what is between them is no wider than twice a line and long, the weaker goes. A skirting board has its edge close by
+  and is one line farther off. An outline, where something stands before what is behind it, always stays, and so do both sides of a thin thing.
+- **Grid:** half a metre to a square, on flat surfaces.
+- **`fineness`** is how many rays go across a pixel and down it: 1 while the camera moves, 2 to keep.
+- **The same input gives the same picture,** however many threads draw it. A picture of any height takes no more than about 200 MB while it is drawn.
+- **It stops** within a few rows when asked to (`std::stop_token`), and then gives nothing.
+
+`seenAt()` tells what object is at a point of the picture, where on it, and how far.
+
 ## A file is not trusted
 
-A scene comes from an assistant, a shop or a stranger. Whatever the bytes are, `Scene::read()` returns a scene or throws `SceneError`:
+A scene comes from an assistant, a shop or a stranger. Whatever the bytes are, `Scene::read()` returns a scene or throws `SceneError`
+(or, for a scene within the limits, `std::bad_alloc` when the computer has no memory left):
 
 | Reason | When |
 |---|---|
 | `NotGlb` | it is no GLB 2.0 |
-| `Damaged` | it contradicts itself: data past its end, a corner that is not there, nodes that form no tree, a point that is no number |
+| `Damaged` | it contradicts itself: data past its end, a corner that is not there, nodes that form no tree or are listed twice, a point that is no number |
 | `Unsupported` | see above |
 | `TooLarge` | it is past the `Limits` |
 | `Empty` | there is nothing to draw |
 
 - **`Limits`** bound the file's bytes (256 MiB), the triangles (2 000 000) and the meshes' pieces (100 000), counted as often as they are
   used: a small file can use one mesh a million times. They are checked before memory is taken for what they count.
+  Reading the file's description takes no more than 512 MiB: a few megabytes of JSON can ask for thousands.
+- **Numbers are read the same everywhere:** the decimal mark is a point whatever the program's locale.
 - **Every place read from** is checked to lie within the file and on an address fit for its numbers, in a way no large number can
   overflow. cgltf's own check, `cgltf_validate()`, does not do this and is not relied on.
 - Nothing walks the nodes by recursion, so no depth of them can exhaust the stack.

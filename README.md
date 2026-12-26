@@ -1,6 +1,7 @@
 # glbsketch
 
 [![CI](https://github.com/ShadobaDev/glbsketch/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ShadobaDev/glbsketch/actions/workflows/ci.yml)
+[![Coverage](https://coveralls.io/repos/github/ShadobaDev/glbsketch/badge.svg?branch=main)](https://coveralls.io/github/ShadobaDev/glbsketch?branch=main)
 [![License: MIT](https://img.shields.io/github/license/ShadobaDev/glbsketch)](LICENSE.MIT)
 
 > A small C++20 library that draws a 3D scene from a camera as a sketch: lines, shadow and a perspective grid.
@@ -13,18 +14,24 @@ of a comic before drawing it.
 
 ## Status
 
-**In development, nothing released yet.** Reading a scene works; drawing it is next. What is planned is in
-[docs/TODO.md](docs/TODO.md).
+It reads and draws scenes, tested on Windows and Linux. Before 1.0 a new minor version (0.2.0) may change what a program calls; a
+patch does not.
 
 ## Example
 
 ```cpp
-#include <glbsketch/scene.hpp>
+#include <glbsketch/drawing.hpp>
 
 try {
     const auto scene = glbsketch::Scene::read(bytes);   // the file, held in memory
-    for (const glbsketch::Object& o : scene.objects())
-        std::cout << o.name << ' ' << o.version << ", " << o.box.high.z << " m tall at the top\n";
+
+    // Somebody in it at eye level; then a step to the right, looking down a little, the door open.
+    glbsketch::Shot shot = glbsketch::startingShot(scene, glbsketch::Start::EyeLevel, 16 / 9.f);
+    shot.camera   = glbsketch::turned(glbsketch::walked(shot.camera, 0, 0.5f, 0), 0, -5);
+    shot.versions = {{"door", "open"}};
+
+    const auto drawing = glbsketch::draw(scene, shot, {.width = 1600, .height = 900});
+    // drawing->ink, ->shade: how much of each is on every pixel, 0 to 255. Paint them as you like.
 } catch (const glbsketch::SceneError& e) {
     std::cout << e.what() << '\n';                      // a sentence for the person who chose the file
 }
@@ -38,7 +45,7 @@ It is built with your program, from its sources; it needs CMake 3.25 and a C++20
 include(FetchContent)
 FetchContent_Declare(glbsketch
     GIT_REPOSITORY https://github.com/ShadobaDev/glbsketch.git
-    GIT_TAG        <a release>)
+    GIT_TAG        0.1.0)
 FetchContent_MakeAvailable(glbsketch)
 target_link_libraries(my_program PRIVATE glbsketch::glbsketch)
 ```

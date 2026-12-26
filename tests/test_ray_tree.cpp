@@ -91,10 +91,17 @@ TEST(RayTree, ASceneMadeToNestDeepDoesNot)
     EXPECT_TRUE(RayTree::Seen(tree, {1}).first({-1, 1e-4f, 1e-4f}, {1, 0, 0}, k_farAway, hit));
 }
 
+TEST(RayTree, ARayInATrianglesPlanePassesIt)
+{
+    Triangle t;
+    t.corners = {Vec3{1, 1, -1}, Vec3{3, 3, -1}, Vec3{2, 2, 1}}; // aslant, so that the ray goes through its box
+    const RayTree tree(std::span(&t, 1));
+    EXPECT_FALSE(RayTree::Seen(tree, {1}).blocked({0, 0, 0}, unit({1, 1, 0}), k_farAway));
+    EXPECT_TRUE(RayTree::Seen(tree, {1}).blocked({2, 0, 0}, {0, 1, 0}, k_farAway));
+}
+
 TEST(RayTree, NothingIsMetWhereNothingIsSeen)
 {
-    Hit hit;
-    EXPECT_FALSE(RayTree::Seen(RayTree(), {}).first({}, {1, 0, 0}, k_farAway, hit));
     const auto    triangles = scattered(100, 1);
     const RayTree tree(triangles);
     EXPECT_FALSE(RayTree::Seen(tree, {0}).blocked({-20, 0, 0}, {1, 0, 0}, k_farAway));

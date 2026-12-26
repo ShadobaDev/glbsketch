@@ -29,13 +29,13 @@ once.
 
 ### Objects
 
-An object is a node at the top of the scene with all that hangs on it; one with nothing to draw is left out. A single node that holds
+An object is a node at the top of the scene with all that hangs on it; one with nothing to draw is left out (a camera, a mesh of lines). A single node that holds
 all the others and has no mesh of its own is the exporter's wrapping: the nodes in it are the objects, wherever it puts them. A single node round a single
 mesh is an object with that node's name.
 
 ### Names and versions
 
-`door@open` is the object `door` in its version `open`; spaces round either are dropped. Objects of one name are versions of one
+`door@open` is the object `door` in its version `open`; spaces round either are dropped. Names are always UTF-8: what is no character in the file becomes U+FFFD. Objects of one name are versions of one
 thing, of which a picture shows one; `door` beside `door@open` is a version too, the one with no name.
 
 Two objects never have both the same name and the same version, as a program refers to them by these words:
@@ -92,18 +92,21 @@ can leave one out without drawing again. Where nothing is seen, there is nothing
 
 ## A file is not trusted
 
-A scene comes from an assistant, a shop or a stranger. Whatever the bytes are, `Scene::read()` returns a scene or throws `SceneError`:
+A scene comes from an assistant, a shop or a stranger. Whatever the bytes are, `Scene::read()` returns a scene or throws `SceneError`
+(or, for a scene within the limits, `std::bad_alloc` when the computer has no memory left):
 
 | Reason | When |
 |---|---|
 | `NotGlb` | it is no GLB 2.0 |
-| `Damaged` | it contradicts itself: data past its end, a corner that is not there, nodes that form no tree, a point that is no number |
+| `Damaged` | it contradicts itself: data past its end, a corner that is not there, nodes that form no tree or are listed twice, a point that is no number |
 | `Unsupported` | see above |
 | `TooLarge` | it is past the `Limits` |
 | `Empty` | there is nothing to draw |
 
 - **`Limits`** bound the file's bytes (256 MiB), the triangles (2 000 000) and the meshes' pieces (100 000), counted as often as they are
   used: a small file can use one mesh a million times. They are checked before memory is taken for what they count.
+  Reading the file's description takes no more than 512 MiB: a few megabytes of JSON can ask for thousands.
+- **Numbers are read the same everywhere:** the decimal mark is a point whatever the program's locale.
 - **Every place read from** is checked to lie within the file and on an address fit for its numbers, in a way no large number can
   overflow. cgltf's own check, `cgltf_validate()`, does not do this and is not relied on.
 - Nothing walks the nodes by recursion, so no depth of them can exhaust the stack.

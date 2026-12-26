@@ -16,7 +16,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <map>
 #include <string_view>
 
@@ -27,8 +26,6 @@ namespace {
 /// Ways to look for a surface in, along no wall there is likely to be. Two of three decide: one may slip through a seam.
 const std::array<Vec3, 3> k_ways{unit({.31f, .17f, .93f}), unit({-.83f, .41f, .37f}), unit({.23f, -.89f, -.39f})};
 constexpr int             k_enough = 2;
-
-constexpr float k_grazing = 1e-12f;
 
 } // namespace
 
@@ -52,9 +49,8 @@ void dropAround(const SceneData& scene, Vec3 p, Mask& mask)
         for (std::size_t k = 0; k < k_ways.size(); ++k) {
             const Vec3  q     = cross(k_ways[k], third);
             const float slant = dot(second, q);
-            if (std::fabs(slant) < k_grazing)
-                continue;
             const float u = dot(s, q) / slant, v = dot(k_ways[k], w) / slant;
+            // Along its plane, these are no numbers or too large, and it is not crossed.
             if (u >= 0 && v >= 0 && u + v <= 1 && dot(third, w) / slant > 0)
                 ++met[t.part].crossings[k];
         }

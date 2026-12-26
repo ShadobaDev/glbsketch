@@ -78,8 +78,6 @@ RayTree::RayTree(std::span<const Triangle> triangles)
         const Triangle& t = triangles[i];
         m_leaves.push_back({t.corners[0], t.corners[1] - t.corners[0], t.corners[2] - t.corners[0], static_cast<std::uint32_t>(i), t.object});
     }
-    if (m_leaves.empty())
-        return;
     m_nodes.emplace_back();
     split(0, 0, m_leaves.size(), 1);
 }
@@ -195,8 +193,6 @@ RayTree::Seen::Seen(const RayTree& tree, Mask mask) : m_leaves(tree.m_leaves), m
 template <bool Any>
 bool RayTree::Seen::cast(Vec3 from, Vec3 way, float far, Hit& hit) const noexcept
 {
-    if (m_nodes.empty())
-        return false;
     const auto inverse = [](float w) { return 1 / (std::fabs(w) < k_leastWay ? k_leastWay : w); };
     const Vec3 over{inverse(way.x), inverse(way.y), inverse(way.z)};
     bool       found = false;

@@ -20,8 +20,6 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
-#include <exception>
-#include <mutex>
 #include <stdexcept>
 #include <string_view>
 #include <thread>
@@ -84,22 +82,14 @@ class Crew {
 public:
     Crew(unsigned size, const std::stop_token& stop) : m_size(size), m_stop(stop) {}
 
-    /// Calls \p row for each from \p first on, before \p last. \return Whether it was not stopped. What a row throws is thrown.
+    /// Calls \p row, which throws nothing, for each from \p first on, before \p last. \return Whether it was not stopped.
     template <class Row>
     bool each(int first, int last, const Row& row) const
     {
-        std::atomic<int>   next = first;
-        std::exception_ptr failed;
-        std::mutex         failing;
-        const auto         work = [&] {
-            try {
-                for (int y; !m_stop.stop_requested() && (y = next++) < last;)
-                    row(y);
-            } catch (...) {
-                const std::scoped_lock lock(failing);
-                failed = std::current_exception();
-                next   = last;
-            }
+        std::atomic<int> next = first;
+        const auto       work = [&] {
+            for (int y; !m_stop.stop_requested() && (y = next++) < last;)
+                row(y);
         };
         {
             std::vector<std::jthread> others;
@@ -107,8 +97,6 @@ public:
                 others.emplace_back(work);
             work();
         }
-        if (failed)
-            std::rethrow_exception(failed);
         return !m_stop.stop_requested();
     }
 
@@ -302,8 +290,12 @@ std::optional<Drawing> draw(const Scene& scene, const Shot& shot, const DrawOpti
         throw std::invalid_argument("glbsketch: a line is up to 24 pixels wide, and wider than none");
 
     const auto pixels = static_cast<std::size_t>(options.width) * static_cast<std::size_t>(options.height);
-    Drawing    out{options.width, options.height, std::vector<std::uint8_t>(pixels), std::vector<std::uint8_t>(options.shade ? pixels : 0),
-                std::vector<std::uint8_t>(options.grid ? pixels : 0)};
+    Drawing    out;
+    out.width  = options.width;
+    out.height = options.height;
+    out.ink.resize(pixels);
+    out.shade.resize(options.shade ? pixels : 0);
+    out.grid.resize(options.grid ? pixels : 0);
     const bool whole = Painter(scene.data(), shot, options).draw(Crew(threadsFor(options), stop), out);
     return whole ? std::optional<Drawing>(std::move(out)) : std::nullopt;
 }

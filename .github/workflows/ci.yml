@@ -1,5 +1,5 @@
 # Builds and tests glbsketch on every supported toolchain, and on Linux once more under the sanitizers: only they see a
-# read past the end of a scene file.
+# read past the end of a scene file. The job "coverage" measures what the tests run of the library and sends it to Coveralls.
 # Branches run nothing until a pull request is ready for review; each push to it then cancels the run it replaces.
 name: CI
 
@@ -44,7 +44,7 @@ jobs:
             mingw-w64-ucrt-x86_64-ninja
 
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
+        run: sudo apt-get update && sudo apt-get install -y ninja-build && sudo locale-gen pl_PL.UTF-8 # one with a comma, for a test
 
       - name: Configure, build, test (MinGW)
         if: matrix.preset == 'mingw'
@@ -60,3 +60,37 @@ jobs:
           cmake --preset ${{ matrix.preset }}
           cmake --build --preset ${{ matrix.preset }}
           ctest --preset ${{ matrix.preset }}
+
+  coverage:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: python -m pip install gcovr
+
+      - name: Configure, build, test
+        run: |
+          cmake --preset linux-coverage
+          cmake --build --preset linux-coverage
+          ctest --preset linux-coverage
+
+      # Our own code only, not cgltf nor the tests. The excluded branches and lines are what gcc adds for exceptions passing
+      # through, which no test can take. Code no test can reach is marked GCOVR_EXCL with its reason.
+      - name: Coverage report
+        run: |
+          status=0
+          gcovr --root . --filter src/ --filter include/ --exclude-throw-branches --exclude-unreachable-branches \
+                --exclude-noncode-lines --cobertura coverage.xml --txt coverage.txt --txt-summary \
+                --fail-under-line 100 --fail-under-branch 90 build/linux-coverage || status=$?
+          { echo '```'; cat coverage.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+
+      - name: Upload to Coveralls
+        uses: coverallsapp/github-action@v2
+        with:
+          file: coverage.xml
+          fail-on-error: false   # a Coveralls outage must not turn CI red

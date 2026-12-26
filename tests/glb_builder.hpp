@@ -24,6 +24,8 @@ class GlbBuilder {
 public:
     std::string nodes, meshes, accessors, views, roots, more; //!< The lists' items, a comma after each; more: whole members.
     std::string buffer = "";                                  //!< The one buffer's own members, when not just its size.
+    std::string shown  = "\"scene\":0,";                      //!< Which scene the file says to show; may be nothing.
+    std::string scenes;                                       //!< Scenes after the one of the roots, a comma before each.
 
     /// Adds numbers of the type T to the data. \return their accessor.
     template <class T>
@@ -78,7 +80,7 @@ public:
     [[nodiscard]] Bytes write() const
     {
         const auto  list = [](std::string items) { return "[" + (items.empty() ? items : (items.pop_back(), items)) + "]"; };
-        std::string json = "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":" + list(roots) + "}],\"nodes\":" + list(nodes)
+        std::string json = "{\"asset\":{\"version\":\"2.0\"}," + shown + "\"scenes\":[{\"nodes\":" + list(roots) + "}" + scenes + "],\"nodes\":" + list(nodes)
                          + ",\"meshes\":" + list(meshes) + ",\"accessors\":" + list(accessors) + ",\"bufferViews\":" + list(views) + more
                          + ",\"buffers\":[{" + (buffer.empty() ? "\"byteLength\":" + std::to_string(m_bin.size()) : buffer) + "}]}";
         // Lists with nothing in them are no JSON of a glTF, but cgltf minds only what is wrong.

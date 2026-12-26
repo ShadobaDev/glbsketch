@@ -13,6 +13,9 @@
 
 #include <gtest/gtest.h>
 
+#include <clocale>
+#include <cstdint>
+#include <cstring>
 #include <optional>
 #include <string>
 #include <vector>
@@ -97,6 +100,25 @@ TEST(SceneRead, NamesSayVersionsAndAreNeverTheSameTwice)
               (std::vector<std::string>{"door@shut", "door@open", "door", "chair", "chair (2)", "chair (2) (2)", "Mara@sits", "Mara@sits (2)", "object 9@odd",
                                         "za\xC5\xBC\xC3\xB3\xC5\x82\xC4\x87", "object 11"}))
         << "the camera is no object";
+
+    GlbBuilder taken; // the name the second chair would get is another's already
+    const int  other = square(taken);
+    for (const char* name : {"chair (2)", "chair", "chair"})
+        taken.node(withMesh(other, name));
+    EXPECT_EQ(namesOf(Scene::read(taken.write())), (std::vector<std::string>{"chair (2)", "chair", "chair (3)"}));
+}
+
+TEST(SceneRead, TheSceneTheFileShowsIsTakenOrItsFirst)
+{
+    GlbBuilder b;
+    const int  mesh = square(b);
+    b.node(withMesh(mesh, "first"));
+    b.node(withMesh(mesh, "second"), false);
+    b.scenes = ",{\"nodes\":[1]}";
+    b.shown  = "\"scene\":1,";
+    EXPECT_EQ(namesOf(Scene::read(b.write())), std::vector<std::string>{"second"});
+    b.shown = "";
+    EXPECT_EQ(namesOf(Scene::read(b.write())), std::vector<std::string>{"first"});
 }
 
 TEST(SceneRead, ASceneWrappedInNodesOfItsOwnIsUnwrapped)
@@ -111,6 +133,10 @@ TEST(SceneRead, ASceneWrappedInNodesOfItsOwnIsUnwrapped)
     const Scene s = Scene::read(b.write());
     EXPECT_EQ(namesOf(s), (std::vector<std::string>{"table", "cup"}));
     expectBox(s.objects()[0].box, {1, 0, 3, 2, 0, 5});
+
+    // Lines beside it are nothing to draw, so they are no object and the wrapping is still one.
+    b.node(withMesh(b.mesh(0, ",\"mode\":1"), "guide lines"));
+    EXPECT_EQ(namesOf(Scene::read(b.write())), (std::vector<std::string>{"table", "cup"}));
 
     GlbBuilder one; // a name round a single mesh is that object's, not the scene's
     const int  only = one.node(withMesh(square(one), "Mesh.001"), false);
@@ -133,6 +159,43 @@ TEST(SceneRead, EveryKindOfTriangleListIsTaken)
     EXPECT_EQ(count([&](GlbBuilder& b) { return b.mesh(b.points(k_square), ",\"mode\":6"); }), 2u);
     EXPECT_EQ(count([&](GlbBuilder& b) { return b.mesh(b.points(k_square), ",\"indices\":" + std::to_string(b.indices({0, 1, 2, 1, 1, 2, 0, 2, 3}))); }), 2u)
         << "one with no size is left out";
+}
+
+TEST(SceneRead, NumbersAreReadTheSameWhereACommaIsWritten)
+{
+    GlbBuilder b;
+    b.node(withMesh(square(b), "wall", ",\"scale\":[1.5,1.5,1.5],\"translation\":[0.25,-2.5e-1,0]"));
+    const std::string before = std::setlocale(LC_NUMERIC, nullptr);
+    bool              comma  = false;
+    for (const char* name : {"pl_PL.UTF-8", "de_DE.UTF-8", "Polish_Poland.1250", "German_Germany.1252"})
+        comma = comma || (std::setlocale(LC_NUMERIC, name) && *std::localeconv()->decimal_point == ',');
+    const auto box = Scene::read(b.write()).box();
+    std::setlocale(LC_NUMERIC, before.c_str());
+    if (!comma)
+        GTEST_SKIP() << "this system has no locale with a comma";
+    expectBox(box, {.25f, 0, -.25f, 1.75f, 0, 2.75f});
+}
+
+TEST(SceneRead, NamesAreAlwaysUtf8)
+{
+    const auto name = [](const std::string& json) {
+        GlbBuilder b;
+        b.node(withMesh(square(b), json));
+        return Scene::read(b.write()).objects()[0].name;
+    };
+    const std::string none = "\xEF\xBF\xBD";
+    EXPECT_EQ(name("\\ud83d\\ude00"), "\xF0\x9F\x98\x80") << "one character in two codes";
+    EXPECT_EQ(name("\xF0\x9F\x98\x80 \xC5\x82 \xE2\x82\xAC"), "\xF0\x9F\x98\x80 \xC5\x82 \xE2\x82\xAC") << "as they are";
+    EXPECT_EQ(name("a\\ud83d"), "a" + none);
+    EXPECT_EQ(name("\\ud83d\\u0041"), none + "A") << "half a pair, then a letter";
+    EXPECT_EQ(name("\\ude00b"), none + "b");
+    EXPECT_EQ(name("ab\\u0000cd"), "ab" + none + "cd");
+    EXPECT_EQ(name("a\\/b\\\\c\\\"d\\te"), "a/b\\c\"d\te");
+    EXPECT_EQ(name("a\\\\u0041"), "a\\u0041") << "read once, not twice";
+    EXPECT_EQ(name("a\xFF"), "a" + none);
+    EXPECT_EQ(name("a\xE2\x82"), "a" + none + none) << "ends in the middle of one";
+    EXPECT_EQ(name("\xC0\xAF"), none + none) << "longer than it needs";
+    EXPECT_EQ(name("\xED\xA0\x80!"), none + "!") << "half a pair, as it stands";
 }
 
 TEST(SceneRead, SmallNumbersAreTakenAsTheFileMeansThem)
@@ -172,6 +235,14 @@ TEST(SceneRefuse, WhatIsNoSceneIsRefusedWithItsReason)
     EXPECT_EQ(refusal(made([](GlbBuilder& b) { b.buffer = "\"byteLength\":64,\"uri\":\"scene.bin\""; })), Reason::Unsupported);
     EXPECT_EQ(refusal(made([](GlbBuilder& b) { b.buffer = "\"byteLength\":64},{\"byteLength\":64"; })), Reason::Unsupported);
     EXPECT_EQ(refusal(made([](GlbBuilder& b) { b.buffer = "\"byteLength\":4096"; })), Reason::Damaged);
+
+    GlbBuilder bare; // a buffer is spoken of, and the file ends before any data
+    bare.buffer       = "\"byteLength\":4";
+    Bytes        file = bare.write();
+    const auto   size = static_cast<std::uint32_t>(file.size() - 8); // the data's own heading is this long
+    file.resize(size);
+    std::memcpy(file.data() + 8, &size, sizeof size);
+    EXPECT_EQ(refusal(file), Reason::Damaged);
 
     GlbBuilder old;
     old.node(withMesh(square(old), "wall"));
@@ -226,10 +297,34 @@ TEST(SceneRefuse, DataOutsideTheFileIsNeverRead)
     GlbBuilder nowhere;
     nowhere.node(withMesh(square(nowhere), "wall", ",\"scale\":[1e999,1,1]"));
     EXPECT_EQ(refusal(nowhere.write()), Reason::Damaged);
+    GlbBuilder below;
+    below.node(withMesh(square(below), "wall", ",\"translation\":[-1e999,1e-999,0]"));
+    EXPECT_EQ(refusal(below.write()), Reason::Damaged);
+    GlbBuilder still; // too small to be told from nothing
+    still.node(withMesh(square(still), "wall", ",\"translation\":[1e-999,0,0]"));
+    EXPECT_EQ(refusal(still.write()), std::nullopt);
+}
+
+TEST(SceneRefuse, CornersCountedInAnythingButWholeNumbersAreRefused)
+{
+    const auto with = [](auto add) {
+        GlbBuilder b;
+        const int  points = b.points(k_square), indices = add(b);
+        b.node(withMesh(b.mesh(points, ",\"indices\":" + std::to_string(indices)), "wall"));
+        return refusal(b.write());
+    };
+    EXPECT_EQ(with([](GlbBuilder& b) { return b.add<std::int8_t>({0, 1, 2}, 5120, "SCALAR", 1); }), Reason::Damaged);
+    EXPECT_EQ(with([](GlbBuilder& b) { return b.add<std::int16_t>({0, 1, 2}, b.k_short, "SCALAR", 1); }), Reason::Damaged);
+    EXPECT_EQ(with([](GlbBuilder& b) { return b.add<float>({0, 1, 2}, b.k_float, "SCALAR", 1); }), Reason::Damaged);
 }
 
 TEST(SceneRefuse, NodesThatFormNoTreeAreRefused)
 {
+    GlbBuilder twice;
+    twice.node(withMesh(square(twice), "a"));
+    twice.roots += "0,";
+    EXPECT_EQ(refusal(twice.write()), Reason::Damaged);
+
     GlbBuilder  loop;
     const auto  mesh = square(loop);
     loop.node(withMesh(mesh, "a", ",\"children\":[1]"));
@@ -259,6 +354,18 @@ TEST(SceneRefuse, AFilePastTheLimitsIsRefused)
     EXPECT_EQ(refusal(file, limits), Reason::TooLarge);
     limits       = {file.size() - 1, 4, 2};
     EXPECT_EQ(refusal(file, limits), Reason::TooLarge);
+
+    // Every `{}` of a list costs far more than its three bytes.
+    for (int i = 0; i < 10'000; ++i)
+        b.more += i == 0 ? ",\"materials\":[{}" : ",{}";
+    b.more += "]";
+    limits        = {};
+    limits.memory = std::size_t{64} << 20;
+    EXPECT_EQ(refusal(b.write(), limits), std::nullopt);
+    for (const std::size_t kilobytes : {0, 1, 100, 1000, 5000}) {
+        limits.memory = kilobytes << 10;
+        EXPECT_EQ(refusal(b.write(), limits), Reason::TooLarge) << kilobytes;
+    }
 }
 
 TEST(SceneRead, NodesMayHangAsDeepAsTheyLike)

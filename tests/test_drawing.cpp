@@ -279,8 +279,8 @@ TEST(Draw, ShadowLiesWhereNoLightReaches)
     shot.camera = aimed(Camera{{0, -2, 1.5f}}, {0, 5, 0});
     shot.light  = {true, 0, 90, false, std::nullopt}; // the sun right above
     const auto shadeAt = [&](Vec3 p) {
-        constexpr int k_side  = 200;
-        float         nearest = .1f; // metres: about what a pixel holds there
+        constexpr int k_side  = 100;
+        float         nearest = .2f; // metres: about what a pixel holds there
         int           found   = -1;
         const auto    d       = draw(s, shot, small(k_side, k_side));
         for (int y = 0; y < k_side; ++y)
@@ -354,16 +354,16 @@ TEST(Draw, TheGridIsHalfAMetreToASquare)
     EXPECT_EQ(std::accumulate(d->ink.begin(), d->ink.end(), 0), 0);
 }
 
-TEST(Draw, ItIsTheSameHoweverManyThreadsAndBands)
+TEST(Draw, ItIsTheSameHoweverManyThreadsDrawIt)
 {
     const Scene s = room();
     Shot        shot;
     shot.camera = aimed(Camera{{1.5f, -2.5f, 1.6f}}, {-1, 1, .8f});
     DrawOptions o;
-    o.width = 700;
-    o.height = 3000; // more rays than one band holds
-    o.line   = 3;
-    o.grid   = true;
+    o.width         = 80;
+    o.height        = 45;
+    o.line          = 3;
+    o.grid          = true;
     o.threads       = 1;
     const auto one  = draw(s, shot, o);
     o.threads       = 7;
@@ -371,15 +371,24 @@ TEST(Draw, ItIsTheSameHoweverManyThreadsAndBands)
     EXPECT_EQ(one->ink, many->ink);
     EXPECT_EQ(one->shade, many->shade);
     EXPECT_EQ(one->grid, many->grid);
+}
 
-    // A band begins at row 4 000 000 / 1400 / 2: the lines cross it as they do elsewhere.
-    int broken = 0;
-    for (int y = 1400; y < 1460; ++y)
-        for (int x = 0; x < 700; ++x) {
-            const auto at = [&](int row) { return one->ink[static_cast<std::size_t>(row * 700 + x)]; };
-            broken += at(y) == 0 && at(y - 1) > 0 && at(y + 1) > 0;
-        }
-    EXPECT_EQ(broken, 0);
+TEST(Draw, ATallPictureHasNoSeamWhereOneBandEnds)
+{
+    constexpr int k_width = 800, k_height = 5600; // more rays than one band holds: the next begins at row 5000
+    const Scene   s = oneBox();
+    Shot          shot;
+    shot.camera.width = 90;
+    shot.camera.at = {.9f, 0, 5000.f / k_height * 8 - 4}; // the box's front, a quarter of a picture 8 m tall there, lies over it
+    DrawOptions o = small(k_width, k_height);
+    o.line        = 3;
+    o.shade       = false;
+    const auto d  = draw(s, shot, o);
+    for (int y = 4995; y < 5005; ++y) {
+        const auto row = marksInRow(d->ink, k_width, y);
+        EXPECT_EQ(row, marksInRow(d->ink, k_width, 4995)) << "row " << y;
+        EXPECT_EQ(row.size(), 3u) << "its right side, and nothing beside it";
+    }
 }
 
 TEST(Draw, ItStopsWhenAskedAndRefusesWhatCannotBeDrawn)

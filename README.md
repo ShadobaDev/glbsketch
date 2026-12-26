@@ -1,6 +1,7 @@
 # glbsketch
 
 [![CI](https://github.com/ShadobaDev/glbsketch/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ShadobaDev/glbsketch/actions/workflows/ci.yml)
+[![Coverage](https://coveralls.io/repos/github/ShadobaDev/glbsketch/badge.svg?branch=main)](https://coveralls.io/github/ShadobaDev/glbsketch?branch=main)
 [![License: MIT](https://img.shields.io/github/license/ShadobaDev/glbsketch)](LICENSE.MIT)
 
 > A small C++20 library that draws a 3D scene from a camera as a sketch: lines, shadow and a perspective grid.

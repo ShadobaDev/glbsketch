@@ -45,8 +45,8 @@ class RayTree {
 public:
     class Seen;
 
-    RayTree() = default;
-    explicit RayTree(std::span<const Triangle> triangles);
+    RayTree() = default; //!< To be given a tree: it cannot be asked.
+    explicit RayTree(std::span<const Triangle> triangles); //!< Of at least one.
 
     [[nodiscard]] std::size_t depth() const noexcept { return m_depth; } //!< The most boxes within one another.
 

@@ -28,6 +28,7 @@ add_library(glbsketch STATIC
     src/drawing.cpp
     src/glb_reader.cpp src/glb_reader.hpp
     src/json_values.cpp src/json_values.hpp
+    src/line_finder.cpp src/line_finder.hpp
     src/ray_tree.cpp src/ray_tree.hpp
     src/rays.cpp src/rays.hpp
     src/scene.cpp src/scene_data.hpp

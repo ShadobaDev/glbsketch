@@ -85,8 +85,9 @@ public:
     [[nodiscard]] bool blocked(Vec3 from, Vec3 way, float far) const noexcept;
 
 private:
-    template <bool Any>
-    [[nodiscard]] bool cast(Vec3 from, Vec3 way, float far, Hit& hit) const noexcept;
+    [[nodiscard]] static bool meets(const Leaf& leaf, Vec3 from, Vec3 way, float far, Hit& hit) noexcept;
+    template <class Meet>
+    void walk(Vec3 from, Vec3 way, float& far, const Meet& meet) const noexcept;
 
     const std::vector<Leaf>& m_leaves;
     std::vector<Node>        m_nodes;

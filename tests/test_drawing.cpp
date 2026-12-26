@@ -80,6 +80,7 @@ DrawOptions small(int width, int height)
     o.height   = height;
     o.fineness = 1;
     o.line     = 1;
+    o.threads  = 1; // more only get in each other's way when coverage counts every step
     return o;
 }
 
@@ -267,6 +268,74 @@ TEST(Draw, AWallOfTwoPiecesHasNoSeam)
     const auto  d = draw(s, shot, small(300, 300));
     EXPECT_TRUE(marksInRow(d->ink, 300, 200).empty());
     EXPECT_GT(std::ranges::max(d->ink), 0) << "the shelf has its lines";
+}
+
+TEST(Draw, AnEdgeThatLiesInAnotherSurfaceLeavesNoSpecks)
+{
+    GlbBuilder b; // a wall that ends at the very height of the sill before it, and a little under it
+    b.box("wall", {-20, 4, -20}, {20, 5, -1});
+    b.box("sill", {-20, 2, -1.1f}, {20, 4.5f, -1});
+    const Scene s = Scene::read(b.write());
+    Shot        shot;
+    shot.camera.width = 60;
+    constexpr int k_width = 8;
+    DrawOptions   o       = small(k_width, 200);
+    o.shade               = false;
+    // Down in steps, so that some rays meet the edge as near as can be.
+    for (int i = 0; i < 200; ++i) {
+        shot.camera.pitch = -20 - static_cast<float>(i) * .001f;
+        const auto d      = draw(s, shot, o);
+        // The wall's edge is at row 82, between the end of its top and that of the sill.
+        EXPECT_EQ(std::accumulate(d->ink.begin() + k_width * 77, d->ink.begin() + k_width * 114, 0), 0) << i;
+    }
+}
+
+TEST(Draw, TwoRoundThingsInOnePlaceAreOne)
+{
+    constexpr int      k_sides = 5;
+    GlbBuilder         b; // half a pipe of a few flat sides, its normals round, twice
+    std::vector<float> points, normals;
+    const auto         corner = [&](int step, float z) {
+        const float a = static_cast<float>(step) * 3.14159265f / k_sides;
+        points.insert(points.end(), {std::cos(a), z, -4 + std::sin(a)});
+        normals.insert(normals.end(), {std::cos(a), 0, std::sin(a)});
+    };
+    for (int i = 0; i < k_sides; ++i)
+        for (const auto& [step, z] : {std::pair{i, -9.f}, {i + 1, -9.f}, {i + 1, 9.f}, {i, -9.f}, {i + 1, 9.f}, {i, 9.f}})
+            corner(step, z);
+    const std::string piece = "{\"attributes\":{\"POSITION\":" + std::to_string(b.points(points)) + ",\"NORMAL\":" + std::to_string(b.points(normals)) + "}}";
+    b.meshes += "{\"primitives\":[" + piece + "]},";
+    b.node("\"mesh\":0,\"name\":\"pipe\"");
+    b.node("\"mesh\":0,\"name\":\"pipe\",\"rotation\":[0,0.0000001,0,1]");
+    const auto d = draw(Scene::read(b.write()), {}, small(1200, 100));
+    for (int y = 0; y < 100; ++y)
+        EXPECT_EQ(marksInRow(d->ink, 1200, y).size(), 2u) << "its two sides, row " << y;
+}
+
+TEST(Draw, OfTwoLinesSideBySideTheWeakerGoes)
+{
+    GlbBuilder b; // a board stands out of the wall by so little that its side is a sliver
+    b.box("wall", {-10, 4, -10}, {10, 5, 10});
+    b.box("board", {.5f, 3.85f, -10}, {2, 4, 10});
+    b.box("cord", {-1.012f, 3, -10}, {-1, 3.001f, 10});
+    const Scene s = Scene::read(b.write());
+    Shot        shot;
+    shot.camera.width = 90;
+    const auto lines  = [&](float line) {
+        DrawOptions o = small(1600, 40);
+        o.line        = line;
+        std::vector<int> out;
+        for (const int x : marksInRow(draw(s, shot, o)->ink, 1600, 20))
+            if (out.empty() || x > out.back() + 1)
+                out.push_back(x);
+            else
+                out.back() = x;
+        return out;
+    };
+    EXPECT_EQ(lines(1).size(), 5u) << "a cord of two sides, the board's near side with its edge, its far side";
+    const auto thick = lines(2);
+    ASSERT_EQ(thick.size(), 4u) << "too near for lines so thick: the board's edge goes";
+    EXPECT_NEAR(thick[2], 899, 2) << "where it leaves the wall";
 }
 
 TEST(Draw, ShadowLiesWhereNoLightReaches)

@@ -1,6 +1,6 @@
 /**
  * \file src/drawing.cpp
- * \brief Draws a shot: a ray for each point, then a line where neighbours disagree.
+ * \brief Draws a shot: a ray for each point, what light reaches it, and the lines between them.
  *
  * SPDX-License-Identifier: MIT
  *
@@ -12,6 +12,7 @@
 
 #include <glbsketch/drawing.hpp>
 
+#include "line_finder.hpp"
 #include "rays.hpp"
 #include "scene_data.hpp"
 #include "shot_objects.hpp"
@@ -30,22 +31,11 @@ namespace {
 
 constexpr int k_finest = 8;
 
-/// A picture is drawn in bands of so many rays, each held whole while it is drawn (some 160 MB): a tall picture would
+/// A picture is drawn in bands of so many rays, each held whole while it is drawn (some 190 MB): a tall picture would
 /// take gigabytes at once.
 constexpr std::size_t k_bandRays = 4'000'000;
 
 constexpr float k_thickest = 24; //!< A line, in pixels.
-
-constexpr std::uint8_t k_outline = 255, k_crease = 170; //!< How dark a line is: between two things, and an edge within one.
-
-// Two neighbours, by the angle between their surfaces (its cosine).
-constexpr float k_bent = 0.85f;    //!< Below: an edge.
-constexpr float k_oneWay = 0.999f; //!< Above: they face the same way.
-
-/// One stands before the other when the step between them is this many times what the picture's own slant explains.
-constexpr float k_steps     = 12;
-constexpr float k_leastStep = 0.006f; //!< A share of the distance, below which it is no step.
-constexpr float k_onePlane  = 0.002f; //!< Metres: two flat faces nearer than this to one plane are one wall, and no line parts them.
 
 constexpr float k_offSurface = 0.003f; //!< Metres: a shadow is looked for from this much above a surface.
 constexpr float k_facing     = 0.05f;  //!< Light this slanting (a cosine) reaches nothing.
@@ -57,14 +47,6 @@ constexpr float k_gridShift = 1e-3f;  //!< So that a floor at exactly a line's h
 constexpr float k_gridAxis  = 0.5f;   //!< A surface has the lines of the axes it does not face.
 
 constexpr std::string_view k_lampName = "lamp";
-
-/// What a ray met.
-struct Point {
-    bool          met = false, flat = false, lit = true;
-    std::uint32_t part = 0;
-    float         distance = k_farAway;
-    Vec3          normal, at;
-};
 
 [[nodiscard]] Vec3 lampOf(const SceneData& scene, const Light& light)
 {
@@ -112,11 +94,11 @@ public:
         : m_scene(scene), m_options(options), m_light(shot.light), m_from(shot.camera.at),
           m_rays(shot.camera, static_cast<float>(options.width) / static_cast<float>(options.height)), m_seen(scene.tree, drawnMask(scene, shot)),
           m_lamp(lampOf(scene, shot.light)), m_columns(options.width * options.fineness), m_rows(options.height * options.fineness),
-          m_line(std::max(1, static_cast<int>(std::lround(options.line * static_cast<float>(options.fineness)))))
+          m_line(std::max(1, static_cast<int>(std::lround(options.line * static_cast<float>(options.fineness))))),
+          m_lines(m_columns, m_rows, m_line, options.fineness, m_rays.spread(1 / static_cast<float>(m_columns)))
     {
         const float yaw = m_light.sunYaw * k_degree, up = m_light.sunHeight * k_degree;
         m_sun  = {std::sin(yaw) * std::cos(up), std::cos(yaw) * std::cos(up), std::sin(up)};
-        m_step = std::max(k_steps * m_rays.spread(1 / static_cast<float>(m_columns)), k_leastStep);
     }
 
     /// \return Whether it was not stopped.
@@ -133,17 +115,27 @@ private:
     /// Fills rows \p first to \p last of \p out.
     bool band(const Crew& crew, int first, int last, Drawing& out)
     {
-        // A line is as wide as it reaches back over the rows above, and needs the row below to be found.
-        m_top            = std::max(0, first * m_options.fineness - (m_line - 1));
-        const int lines  = last * m_options.fineness, bottom = std::min(m_rows, lines + 1);
-        const auto count = static_cast<std::size_t>(bottom - m_top) * static_cast<std::size_t>(m_columns);
+        // A line reaches as far back over the rows above as it is wide, and to find it takes more rows on both sides.
+        const int inked = std::max(0, first * m_options.fineness - (m_line - 1)), lines = last * m_options.fineness;
+        m_top            = std::max(0, inked - m_lines.reach());
+        const int  bottom = std::min(m_rows, lines + m_lines.reach());
+        const auto count  = static_cast<std::size_t>(bottom - m_top) * static_cast<std::size_t>(m_columns);
         m_points.resize(count);
-        m_ink.assign(count, 0);
-        m_grid.assign(m_options.grid ? count : 0, 0);
-        return crew.each(m_top, bottom, [&](int y) {
+        m_ink.resize(count);
+        m_grid.resize(m_options.grid ? count : 0);
+        m_lines.start(m_points, m_top, bottom);
+        const auto looked = crew.each(m_top, bottom, [&](int y) {
             for (int x = 0; x < m_columns; ++x)
                 m_points[place(x, y)] = look(x, y);
-        }) && crew.each(m_top, lines, [&](int y) { findLines(y); }) && crew.each(first, last, [&](int y) { fillRow(y, out); });
+        });
+        return looked && crew.each(m_top, bottom, [&](int y) { m_lines.compare(y); }) && crew.each(m_top, bottom, [&](int y) { m_lines.findStrays(y); })
+               && crew.each(m_top, bottom, [&](int y) { m_lines.mend(y); })
+               && crew.each(inked, std::min(m_rows, lines + 1), [&](int y) { m_lines.joinSlivers(y); })
+               && crew.each(inked, lines, [&](int y) {
+                      m_lines.ink(y, &m_ink[place(0, y)]);
+                      if (m_options.grid)
+                          gridRow(y);
+                  }) && crew.each(first, last, [&](int y) { fillRow(y, out); });
     }
 
     /// Where a ray is kept while its band is drawn.
@@ -152,16 +144,12 @@ private:
         return static_cast<std::size_t>(y - m_top) * static_cast<std::size_t>(m_columns) + static_cast<std::size_t>(x);
     }
 
-    /// Of a row of rays.
-    void findLines(int y)
+    /// Of rays.
+    void gridRow(int y)
     {
         for (int x = 0; x < m_columns; ++x) {
             const std::size_t at = place(x, y);
-            for (const std::size_t next : {x + 1 < m_columns ? place(x + 1, y) : at, y + 1 < m_rows ? place(x, y + 1) : at}) {
-                m_ink[at] = std::max(m_ink[at], between(m_points[at], m_points[next]));
-                if (m_options.grid && onGrid(m_points[at], m_points[next]))
-                    m_grid[at] = k_outline;
-            }
+            m_grid[at] = (x + 1 < m_columns && onGrid(m_points[at], m_points[at + 1])) || (y + 1 < m_rows && onGrid(m_points[at], m_points[place(x, y + 1)])) ? k_outline : 0;
         }
     }
 
@@ -211,7 +199,9 @@ private:
         p.distance        = hit.distance;
         p.at              = m_from + way * hit.distance;
         p.normal          = unit(t.normals[0] * (1 - hit.u - hit.v) + t.normals[1] * hit.u + t.normals[2] * hit.v);
-        if (dot(p.normal, way) > 0) // seen from behind
+        // From which side it is seen, the triangle tells: near the rim of a round thing its normals already lean away.
+        const Vec3 flat = cross(t.corners[1] - t.corners[0], t.corners[2] - t.corners[0]);
+        if (dot(flat, way) * dot(flat, p.normal) > 0)
             p.normal = p.normal * -1;
         if (m_options.shade)
             p.lit = lit(p);
@@ -228,21 +218,6 @@ private:
         const Vec3  to  = m_lamp - from;
         const float far = length(to);
         return dot(p.normal, to) > k_facing * far && !m_seen.blocked(from, to * (1 / far), far - k_beforeLamp);
-    }
-
-    /// The line between two neighbours.
-    [[nodiscard]] std::uint8_t between(const Point& a, const Point& b) const
-    {
-        if (!a.met || !b.met)
-            return a.met != b.met ? k_outline : 0;
-        const Vec3  apart = b.at - a.at;
-        const float near = std::min(a.distance, b.distance), off = std::max(std::fabs(dot(apart, a.normal)), std::fabs(dot(apart, b.normal)));
-        const float alike = dot(a.normal, b.normal);
-        if (off > m_step * near && length(apart) > 2 * m_step * near)
-            return k_outline; // one stands before the other
-        if (a.part != b.part)
-            return a.flat && b.flat && alike > k_oneWay && off < k_onePlane ? 0 : k_outline;
-        return alike < k_bent ? k_crease : 0;
     }
 
     [[nodiscard]] static bool onGrid(const Point& a, const Point& b)
@@ -263,8 +238,8 @@ private:
     const Vec3                      m_lamp;
     const int                       m_columns, m_rows; //!< Of rays.
     const int                       m_line;            //!< In rays.
+    LineFinder                      m_lines;
     Vec3                            m_sun;
-    float                           m_step;
     // Of the band being drawn, for each ray:
     int                       m_top = 0; //!< The band's first row of rays.
     std::vector<Point>        m_points;

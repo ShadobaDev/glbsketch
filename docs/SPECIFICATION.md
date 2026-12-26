@@ -82,7 +82,9 @@ object named `lamp`, or under the middle of the ceiling.
 can leave one out without drawing again. Where nothing is seen, there is nothing of any.
 
 - **Ink:** a line where one thing stands before another, where two pieces of a mesh meet, and, paler, along an edge within one. Two flat faces in one plane
-  are one wall, whatever pieces it is made of: no line parts them.
+  are one wall, whatever pieces it is made of: no line parts them. An edge that ends in another surface, and a thing that is there twice, leave no specks.
+- **Two lines that would run together are one:** where what is between them is no wider than twice a line and long, the weaker goes. A skirting board has its edge close by
+  and is one line farther off. An outline, where something stands before what is behind it, always stays, and so do both sides of a thin thing.
 - **Grid:** half a metre to a square, on flat surfaces.
 - **`fineness`** is how many rays go across a pixel and down it: 1 while the camera moves, 2 to keep.
 - **The same input gives the same picture,** however many threads draw it. A picture of any height takes no more than about 200 MB while it is drawn.

@@ -34,6 +34,8 @@ constexpr std::size_t k_mostWaiting = k_deepByPlace + 34;
 
 /// A ray slips through between two triangles that share an edge unless each reaches this much over it (a share of its side).
 constexpr float k_overlap = 1e-5f;
+/// Surfaces apart by less than this share of the way are in one place: the first of them in the scene is seen, everywhere.
+constexpr float k_onePlace = 1e-5f;
 /// A ray meets nothing nearer than this, in metres: not the surface it starts on.
 constexpr float k_nearest = 1e-4f;
 /// A ray this near to lying in a triangle's plane passes it.
@@ -57,17 +59,36 @@ constexpr int k_axes = 3;
     return d.x * d.y + d.y * d.z + d.z * d.x;
 }
 
-[[nodiscard]] bool meets(const Box& box, Vec3 from, Vec3 inverse, float far) noexcept
+// Of values, not of references as in the standard library: some compilers go through memory for those, and this is where
+// drawing spends its time.
+[[nodiscard]] constexpr float larger(float a, float b) noexcept
 {
-    float near = 0;
-    for (int axis = 0; axis < k_axes; ++axis) {
-        const float a = (along(box.low, axis) - along(from, axis)) * along(inverse, axis);
-        const float b = (along(box.high, axis) - along(from, axis)) * along(inverse, axis);
-        near = std::max(near, std::min(a, b));
-        far  = std::min(far, std::max(a, b));
-    }
-    return far >= near;
+    return a > b ? a : b;
 }
+[[nodiscard]] constexpr float smaller(float a, float b) noexcept
+{
+    return a < b ? a : b;
+}
+
+/// A ray as boxes are tried against it.
+struct Way {
+    Vec3 from, over;                //!< over: one by its way.
+    bool backX, backY, backZ;       //!< Along which axes it goes down.
+
+    Way(Vec3 start, Vec3 way) noexcept : from(start), over{inverse(way.x), inverse(way.y), inverse(way.z)}, backX(over.x < 0), backY(over.y < 0), backZ(over.z < 0) {}
+
+    [[nodiscard]] static float inverse(float w) noexcept { return 1 / (std::fabs(w) < k_leastWay ? k_leastWay : w); }
+
+    /// How far off it enters \p box, or k_nowhere when it does not before \p far.
+    [[nodiscard]] float enters(const Box& box, float far) const noexcept
+    {
+        const float x = ((backX ? box.high.x : box.low.x) - from.x) * over.x, pastX = ((backX ? box.low.x : box.high.x) - from.x) * over.x;
+        const float y = ((backY ? box.high.y : box.low.y) - from.y) * over.y, pastY = ((backY ? box.low.y : box.high.y) - from.y) * over.y;
+        const float z = ((backZ ? box.high.z : box.low.z) - from.z) * over.z, pastZ = ((backZ ? box.low.z : box.high.z) - from.z) * over.z;
+        const float near = larger(larger(x, y), larger(z, 0)), past = smaller(smaller(pastX, pastY), smaller(pastZ, far));
+        return near <= past ? near : k_nowhere;
+    }
+};
 
 } // namespace
 
@@ -190,65 +211,90 @@ RayTree::Seen::Seen(const RayTree& tree, Mask mask) : m_leaves(tree.m_leaves), m
     }
 }
 
-template <bool Any>
-bool RayTree::Seen::cast(Vec3 from, Vec3 way, float far, Hit& hit) const noexcept
+/// Whether the ray meets \p leaf nearer than \p far, and where.
+bool RayTree::Seen::meets(const Leaf& leaf, Vec3 from, Vec3 way, float far, Hit& hit) noexcept
 {
-    const auto inverse = [](float w) { return 1 / (std::fabs(w) < k_leastWay ? k_leastWay : w); };
-    const Vec3 over{inverse(way.x), inverse(way.y), inverse(way.z)};
-    bool       found = false;
-    hit.distance     = far;
-    std::array<std::uint32_t, k_mostWaiting> waiting;
-    std::size_t                              count = 0;
-    waiting[count++]                               = 0;
+    const Vec3  p     = cross(way, leaf.toThird);
+    const float slant = dot(leaf.toSecond, p);
+    if (std::fabs(slant) < k_grazing)
+        return false;
+    const float by = 1 / slant;
+    const Vec3  s  = from - leaf.corner;
+    const float u  = dot(s, p) * by;
+    if (u < -k_overlap || u > 1 + k_overlap)
+        return false;
+    const Vec3  q = cross(s, leaf.toSecond);
+    const float v = dot(way, q) * by;
+    if (v < -k_overlap || u + v > 1 + k_overlap)
+        return false;
+    const float distance = dot(leaf.toThird, q) * by;
+    if (!(distance > k_nearest && distance < far))
+        return false;
+    hit = {distance, u, v, leaf.triangle};
+    return true;
+}
+
+/// Calls \p meet for each leaf seen in a box the ray enters nearer than \p far, the nearer box first. It may lower \p far: to
+/// where it met something, or below zero to end the walk.
+template <class Meet>
+void RayTree::Seen::walk(Vec3 from, Vec3 way, float& far, const Meet& meet) const noexcept
+{
+    struct Waiting {
+        std::uint32_t node;
+        float         near;
+    };
+    const Way                          ray(from, way);
+    std::array<Waiting, k_mostWaiting> waiting;
+    std::size_t                        count = 0;
+    waiting[count++]                         = {0, ray.enters(m_nodes[0].box, far)};
     while (count > 0) {
-        const Node& node = m_nodes[waiting[--count]];
-        if (!meets(node.box, from, over, hit.distance))
+        const Waiting next = waiting[--count];
+        if (next.near > far)
             continue;
-        if (node.count == 0) {
-            const Box &a = m_nodes[node.first].box, &b = m_nodes[node.first + 1].box;
-            const bool secondNearer = dot((a.low + a.high) - (b.low + b.high), way) > 0;
-            waiting[count++] = node.first + (secondNearer ? 0 : 1); // the nearer last: it is taken first
-            waiting[count++] = node.first + (secondNearer ? 1 : 0);
+        const Node& node = m_nodes[next.node];
+        for (std::uint32_t i = node.first; i < node.first + node.count; ++i)
+            if (m_mask[m_leaves[i].object])
+                meet(i);
+        if (node.count > 0)
             continue;
-        }
-        for (std::uint32_t i = node.first; i < node.first + node.count; ++i) {
-            const Leaf& l = m_leaves[i];
-            if (!m_mask[l.object])
-                continue;
-            const Vec3  p     = cross(way, l.toThird);
-            const float slant = dot(l.toSecond, p);
-            if (std::fabs(slant) < k_grazing)
-                continue;
-            const float by = 1 / slant;
-            const Vec3  s  = from - l.corner;
-            const float u  = dot(s, p) * by;
-            if (u < -k_overlap || u > 1 + k_overlap)
-                continue;
-            const Vec3  q = cross(s, l.toSecond);
-            const float v = dot(way, q) * by;
-            if (v < -k_overlap || u + v > 1 + k_overlap)
-                continue;
-            const float distance = dot(l.toThird, q) * by;
-            if (distance > k_nearest && distance < hit.distance) {
-                hit   = {distance, u, v, l.triangle};
-                found = true;
-                if constexpr (Any)
-                    return true;
-            }
-        }
+        Waiting a{node.first, ray.enters(m_nodes[node.first].box, far)}, b{node.first + 1, ray.enters(m_nodes[node.first + 1].box, far)};
+        if (a.near < b.near)
+            std::swap(a, b);
+        if (a.near < k_nowhere)
+            waiting[count++] = a;
+        if (b.near < k_nowhere)
+            waiting[count++] = b; // the nearer last: it is taken first
     }
-    return found;
 }
 
 bool RayTree::Seen::first(Vec3 from, Vec3 way, float far, Hit& hit) const noexcept
 {
-    return cast<false>(from, way, far, hit);
+    bool found = false;
+    walk(from, way, far, [&](std::uint32_t i) {
+        Hit now;
+        if (!meets(m_leaves[i], from, way, far, now))
+            return;
+        const float beside = hit.distance * k_onePlace;
+        if (!found || now.distance < hit.distance - beside || (now.distance < hit.distance + beside && now.triangle < hit.triangle)) {
+            hit   = now;
+            far   = now.distance * (1 + k_onePlace);
+            found = true;
+        }
+    });
+    return found;
 }
 
 bool RayTree::Seen::blocked(Vec3 from, Vec3 way, float far) const noexcept
 {
-    Hit hit;
-    return cast<true>(from, way, far, hit);
+    bool found = false;
+    walk(from, way, far, [&](std::uint32_t i) {
+        Hit hit;
+        if (meets(m_leaves[i], from, way, far, hit)) {
+            found = true;
+            far   = -1;
+        }
+    });
+    return found;
 }
 
 } // namespace glbsketch

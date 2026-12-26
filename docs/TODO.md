@@ -21,8 +21,8 @@ work happens in.
 
 - [x] **Reading a scene:** objects, versions, sizes, limits; a wrong file refused with its reason.
 - [x] **Drawing it:** lenses, lines, shadow, grid, versions, hidden objects, starting shots, the camera's moves; a command-line tool.
-- [ ] **Tidy lines:** no specks where two faces lie in one place, no doubled lines where parts of an object cut into each other.
-- [ ] **Speed** measured on a scene of about 85 000 triangles, also on four threads.
+- [x] **Tidy lines:** no specks where two faces lie in one place, no doubled lines where parts of an object cut into each other.
+- [x] **Speed** measured on a scene of about 85 000 triangles, also on four threads.
 - [ ] The release workflow and how to release (`docs/GITHUB-RELEASE.md`).
 
 ## Later

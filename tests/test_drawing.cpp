@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numeric>
 #include <stop_token>
 #include <string>
@@ -406,7 +407,7 @@ TEST(Draw, TheLampHangsUnderTheObjectOfThatName)
     EXPECT_FALSE(lit(false)) << "it is in the middle, behind the screen";
 }
 
-TEST(Draw, TheGridIsHalfAMetreToASquare)
+TEST(Draw, TheGridIsHalfAMetreToASquareOrAsAsked)
 {
     GlbBuilder b;
     b.box("wall", {-10, 4, -10}, {10, 5, 10});
@@ -420,6 +421,11 @@ TEST(Draw, TheGridIsHalfAMetreToASquare)
     ASSERT_GE(row.size(), 14u);
     for (std::size_t i = 1; i < row.size(); ++i)
         EXPECT_NEAR(row[i] - row[i - 1], 50, 1);
+    o.gridEvery      = 2;
+    const auto apart = marksInRow(draw(s, shot, o)->grid, 800, 425);
+    ASSERT_GE(apart.size(), 3u);
+    for (std::size_t i = 1; i < apart.size(); ++i)
+        EXPECT_NEAR(apart[i] - apart[i - 1], 200, 1);
     EXPECT_EQ(std::accumulate(d->ink.begin(), d->ink.end(), 0), 0);
 }
 
@@ -477,6 +483,13 @@ TEST(Draw, ItStopsWhenAskedAndRefusesWhatCannotBeDrawn)
         DrawOptions o = small(width, height);
         o.fineness    = fineness;
         o.line        = line;
+        EXPECT_THROW((void)draw(s, {}, o), std::invalid_argument);
+    }
+    for (const float every : {0.f, -1.f, std::nanf(""), std::numeric_limits<float>::infinity()}) {
+        DrawOptions o = small(9, 9);
+        o.gridEvery   = every;
+        EXPECT_TRUE(draw(s, {}, o)) << "not asked for, it does not matter";
+        o.grid = true;
         EXPECT_THROW((void)draw(s, {}, o), std::invalid_argument);
     }
     Shot away;

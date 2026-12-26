@@ -3,6 +3,12 @@
 Changes between releases, for users of glbsketch. Versioning follows the pre-1.0 rules in
 [TODO.md](TODO.md): breaking changes bump the MINOR, additions and fixes the PATCH.
 
+## [0.1.1] — 2026-12-26
+
+### Added
+
+- **The perspective grid's squares may be of any size** (`DrawOptions::gridEvery`); half a metre, as before, until it is set.
+
 ## [0.1.0] — 2026-12-26
 
 ### Added

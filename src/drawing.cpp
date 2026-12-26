@@ -42,7 +42,6 @@ constexpr float k_facing     = 0.05f;  //!< Light this slanting (a cosine) reach
 constexpr float k_beforeLamp = 0.02f;  //!< Metres: the lamp's own shade does not stand in its light.
 constexpr float k_underLamp  = 0.04f, k_underCeiling = 0.4f;
 
-constexpr float k_gridEvery = 0.5f;   //!< Metres.
 constexpr float k_gridShift = 1e-3f;  //!< So that a floor at exactly a line's height does not flicker between two.
 constexpr float k_gridAxis  = 0.5f;   //!< A surface has the lines of the axes it does not face.
 
@@ -220,11 +219,11 @@ private:
         return dot(p.normal, to) > k_facing * far && !m_seen.blocked(from, to * (1 / far), far - k_beforeLamp);
     }
 
-    [[nodiscard]] static bool onGrid(const Point& a, const Point& b)
+    [[nodiscard]] bool onGrid(const Point& a, const Point& b)
     {
         if (!a.met || !b.met || !a.flat || dot(a.normal, b.normal) < k_oneWay)
             return false;
-        const auto square = [](float v) { return std::floor(v / k_gridEvery + k_gridShift); };
+        const auto square = [every = m_options.gridEvery](float v) { return std::floor(v / every + k_gridShift); };
         return (std::fabs(a.normal.x) < k_gridAxis && square(a.at.x) != square(b.at.x)) || (std::fabs(a.normal.y) < k_gridAxis && square(a.at.y) != square(b.at.y))
                || (std::fabs(a.normal.z) < k_gridAxis && square(a.at.z) != square(b.at.z));
     }
@@ -263,6 +262,8 @@ std::optional<Drawing> draw(const Scene& scene, const Shot& shot, const DrawOpti
         throw std::invalid_argument("glbsketch: the fineness is from 1 to 8");
     if (!(options.line > 0 && options.line <= k_thickest))
         throw std::invalid_argument("glbsketch: a line is up to 24 pixels wide, and wider than none");
+    if (options.grid && !(options.gridEvery > 0 && std::isfinite(options.gridEvery)))
+        throw std::invalid_argument("glbsketch: a square of the grid is longer than nothing");
 
     const auto pixels = static_cast<std::size_t>(options.width) * static_cast<std::size_t>(options.height);
     Drawing    out;

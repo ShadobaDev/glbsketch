@@ -61,6 +61,14 @@ jobs:
           cmake --build --preset ${{ matrix.preset }}
           ctest --preset ${{ matrix.preset }}
 
+      # Built as part of a program, as README.md says: other options, and nothing but the library.
+      - name: Build a program that uses it
+        if: matrix.preset == 'linux-gcc'
+        run: |
+          cmake -S tests/consumer -B build/consumer -G Ninja
+          cmake --build build/consumer
+          build/consumer/consumer
+
   coverage:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04

@@ -14,8 +14,8 @@ of a comic before drawing it.
 
 ## Status
 
-**In development, nothing released yet.** It reads and draws scenes; its lines are being tidied. What is left is in
-[docs/TODO.md](docs/TODO.md).
+It reads and draws scenes, tested on Windows and Linux. Before 1.0 a new minor version (0.2.0) may change what a program calls; a
+patch does not.
 
 ## Example
 
@@ -45,7 +45,7 @@ It is built with your program, from its sources; it needs CMake 3.25 and a C++20
 include(FetchContent)
 FetchContent_Declare(glbsketch
     GIT_REPOSITORY https://github.com/ShadobaDev/glbsketch.git
-    GIT_TAG        <a release>)
+    GIT_TAG        0.1.0)
 FetchContent_MakeAvailable(glbsketch)
 target_link_libraries(my_program PRIVATE glbsketch::glbsketch)
 ```

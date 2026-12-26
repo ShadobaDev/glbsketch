@@ -20,6 +20,7 @@ How to contribute — what a change must include, commit messages, the CHANGELOG
 | write code | `CODING_STYLE_CPP.md` |
 | plan work by its semver impact | `TODO.md` |
 | build, test | `CHEATSHEET.md` |
+| prepare a release | `GITHUB-RELEASE.md` |
 | hit a known past bug | `ISSUES.md` |
 
 ## Build and test

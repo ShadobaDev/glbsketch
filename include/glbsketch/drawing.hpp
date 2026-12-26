@@ -31,8 +31,9 @@ struct DrawOptions {
     int      fineness = 2;     //!< So many rays across a pixel and down it, 1 to 8: more are smoother, and slower by their square.
     float    line     = 1.5f;  //!< The lines' width in pixels.
     bool     shade    = true;
-    bool     grid     = false; //!< The perspective grid, half a metre to a square, on the flat surfaces.
+    bool     grid     = false; //!< The perspective grid, on the flat surfaces.
     unsigned threads  = 0;     //!< 0: as many as the computer has, but for two.
+    float    gridEvery = 0.5f; //!< Metres to a square of the grid.
 };
 
 /**
@@ -54,7 +55,7 @@ struct Drawing {
  *
  * \param stop Asked to stop, it gives up within a few rows: the camera has moved on.
  * \return Nothing when it was stopped.
- * \throws std::invalid_argument for a size, fineness or line that cannot be drawn.
+ * \throws std::invalid_argument for a size, fineness, line or grid that cannot be drawn.
  */
 [[nodiscard]] std::optional<Drawing> draw(const Scene& scene, const Shot& shot, const DrawOptions& options, std::stop_token stop = {});
 

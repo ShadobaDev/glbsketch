@@ -45,7 +45,7 @@ Where from:
   --verticals                          walls stay upright however the camera looks
 What of it:
   --show NAME@VERSION   --hide NAME    each as often as needed
-  --sun YAW,HEIGHT  --no-sun  --no-lamp  --no-shade  --grid
+  --sun YAW,HEIGHT  --no-sun  --no-lamp  --no-shade  --grid  --grid-every METRES (0.5)
 How:
   --size WxH (1600x900)  --fineness N (2)  --line PIXELS (1.5)  --threads N
 )";
@@ -211,6 +211,7 @@ int run(int count, char** words)
     said.numbers("--threads", ',', how.threads);
     how.shade = !said.has("--no-shade");
     how.grid  = said.has("--grid");
+    said.numbers("--grid-every", ',', how.gridEvery);
 
     Shot shot;
     for (const std::string& name : said.all("--hide"))

@@ -7,7 +7,7 @@ Changes between releases, for users of glbsketch. Versioning follows the pre-1.0
 
 ### Added
 
-- **What goes through what, and what hangs in the air** (`check()`): how deep and where, and how far from the nearest thing.
+- **What goes through what, and what hangs in the air** (`check()`): how far one has to be moved to come free and where they meet, and how far what hangs is from the nearest thing.
 
 ## [0.1.2] — 2026-12-30
 

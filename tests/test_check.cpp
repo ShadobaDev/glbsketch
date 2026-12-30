@@ -17,12 +17,14 @@
 #include <numbers>
 #include <numeric>
 #include <string>
+#include <utility>
+#include <vector>
 
 using namespace glbsketch;
 
 namespace {
 
-constexpr float k_near = 1e-4f; //!< Metres.
+constexpr float k_near = 1e-3f; //!< Metres.
 
 Checked checked(const GlbBuilder& builder, const CheckOptions& options = {})
 {
@@ -64,24 +66,40 @@ void addBall(GlbBuilder& b, const std::string& name, const std::array<float, 3>&
 
 } // namespace
 
-TEST(Check, APostThroughABoardIsHalfTheBoardDeep)
+TEST(Check, WhatGoesThroughIsToldWithTheShortestWayOut)
 {
     GlbBuilder b;
     b.box("board", {-1, -1, 1}, {1, 1, 1.04f});
-    b.box("post", {0.5f, 0.1f, 0}, {0.6f, 0.2f, 2});
-    b.box("crate", {-0.5f, -0.5f, 0.7f}, {-0.4f, -0.4f, 1.015f}); // 15 mm into it
+    b.box("post", {0.5f, 0.1f, 0}, {0.6f, 0.2f, 2}); // right through it, half a metre from its side
+    b.box("crate", {-0.5f, -0.5f, 0.7f}, {-0.4f, -0.4f, 1.015f}); // 15 mm into it from below
     const Checked c = checked(b);
     ASSERT_EQ(c.through.size(), 2u);
-    EXPECT_EQ(c.through[0].first, 0u); // the deepest first
+    EXPECT_EQ(c.through[0].first, 0u); // the longest way first
     EXPECT_EQ(c.through[0].second, 1u);
-    EXPECT_NEAR(c.through[0].depth, 0.02f, k_near);
+    EXPECT_NEAR(c.through[0].move.x, -0.5f, k_near); // the board, away from the post
+    EXPECT_NEAR(c.through[0].move.y, 0, k_near);
     EXPECT_NEAR(c.through[0].at.z, 1.02f, k_near);
     EXPECT_EQ(c.through[1].second, 2u);
-    EXPECT_GT(c.through[1].depth, 0.005f);
+    EXPECT_NEAR(c.through[1].move.z, 0.015f, k_near);
     EXPECT_TRUE(c.unsure.empty());
     EXPECT_TRUE(c.hanging.empty()); // the board and the crate hold on to the post
 
-    EXPECT_EQ(checked(b, {.deeper = 0.018f}).through.size(), 1u);
+    EXPECT_EQ(checked(b, {.least = 0.02f}).through.size(), 1u);
+}
+
+TEST(Check, TheWayOutIsFoundAlongEveryAxis)
+{
+    for (const auto& [low, move] : std::vector<std::pair<std::array<float, 3>, Vec3>>{{{1.9f, 0.5f, 0.5f}, {-0.1f, 0, 0}}, {{-0.9f, 0.5f, 0.5f}, {0.1f, 0, 0}}, {{0.5f, 1.9f, 0.5f}, {0, -0.1f, 0}},
+                                                                                       {{0.5f, -0.9f, 0.5f}, {0, 0.1f, 0}}, {{0.5f, 0.5f, 1.9f}, {0, 0, -0.1f}}, {{0.5f, 0.5f, -0.9f}, {0, 0, 0.1f}}}) {
+        GlbBuilder b;
+        b.box("block", {0, 0, 0}, {2, 2, 2});
+        b.box("other", low, {low[0] + 1, low[1] + 1, low[2] + 1});
+        const Checked c = checked(b);
+        ASSERT_EQ(c.through.size(), 1u);
+        EXPECT_NEAR(c.through[0].move.x, move.x, k_near);
+        EXPECT_NEAR(c.through[0].move.y, move.y, k_near);
+        EXPECT_NEAR(c.through[0].move.z, move.z, k_near);
+    }
 }
 
 TEST(Check, AThingWhollyWithinAnotherIsFound)
@@ -91,7 +109,7 @@ TEST(Check, AThingWhollyWithinAnotherIsFound)
     b.box("pearl", {0.9f, 0.9f, 0.9f}, {1.1f, 1.1f, 1.1f});
     const Checked c = checked(b);
     ASSERT_EQ(c.through.size(), 1u);
-    EXPECT_NEAR(c.through[0].depth, 0.9f, 0.1f + k_near);
+    EXPECT_NEAR(std::abs(c.through[0].move.x + c.through[0].move.y + c.through[0].move.z), 1.1f, k_near);
     ASSERT_EQ(c.hanging.size(), 1u); // it touches nothing: neither surface meets the other
     EXPECT_NEAR(c.hanging[0].distance, 0.9f, k_near);
 }
@@ -103,7 +121,7 @@ TEST(Check, RoundThingsHaveAnInsideThoughTheirSeamIsWrittenTwice)
     addBall(b, "right", {1.5f, 0, 1}, 1);
     const Checked c = checked(b);
     ASSERT_EQ(c.through.size(), 1u);
-    EXPECT_NEAR(c.through[0].depth, 0.5f, 0.02f); // a ball of flat faces
+    EXPECT_NEAR(std::abs(c.through[0].move.x), 0.5f, 0.02f); // a ball of flat faces
 }
 
 TEST(Check, ThingsThatTouchHoldOnAndAreNotInEachOther)
@@ -129,6 +147,14 @@ TEST(Check, AThingOfTwoPiecesHoldsOnByEither)
     const int left = b.node("\"mesh\":" + std::to_string(b.box({0, 0, 0}, {1, 1, 1})), false), right = b.node("\"mesh\":" + std::to_string(b.box({2, 0, 0}, {3, 1, 1})), false);
     b.node("\"name\":\"pair\",\"children\":[" + std::to_string(left) + "," + std::to_string(right) + "]");
     EXPECT_TRUE(checked(b).hanging.empty());
+
+    // Both in one other thing: it is told once, and both have to come out.
+    b.box("block", {0.5f, 0.2f, 0.9f}, {2.5f, 0.8f, 1.5f});
+    b.box("shelf", {2.9f, 0.2f, 0.4f}, {3.5f, 0.8f, 0.5f});
+    const Checked c = checked(b);
+    ASSERT_EQ(c.through.size(), 2u);
+    EXPECT_NEAR(c.through[0].move.z, -0.1f, k_near);
+    EXPECT_NEAR(std::abs(c.through[1].move.x), 0.1f, k_near);
 }
 
 TEST(Check, ATipOnTheMiddleOfAFaceHoldsOn)
@@ -210,7 +236,7 @@ TEST(Check, AThingWithAHoleCanBeInAnotherButHasNoInside)
     closed.box("block", {0, 0, 0}, {1, 1, 1});
     addOpenBox(closed, "bin", {0.5f, 0.3f, 0.3f}, {1.5f, 0.6f, 0.6f});
     ASSERT_EQ(checked(closed).through.size(), 1u);
-    EXPECT_NEAR(checked(closed).through[0].depth, 0.45f, k_near); // the middle of its bottom's side
+    EXPECT_NEAR(checked(closed).through[0].move.x, -0.5f, k_near);
 
     GlbBuilder open;
     addOpenBox(open, "tub", {0, 0, 0}, {1, 1, 1});
@@ -243,6 +269,6 @@ TEST(Check, WhatCannotBeAskedIsRefused)
     const Scene                      scene = Scene::read(b.write());
     const std::array<std::size_t, 1> none{1}, one{0};
     EXPECT_THROW(static_cast<void>(check(scene, none)), std::invalid_argument);
-    EXPECT_THROW(static_cast<void>(check(scene, one, {.deeper = 0})), std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(check(scene, one, {.least = 0})), std::invalid_argument);
     EXPECT_THROW(static_cast<void>(check(scene, one, {.joined = -1})), std::invalid_argument);
 }

@@ -109,8 +109,9 @@ can leave one out without drawing again. Where nothing is seen, there is nothing
 `check()` tells of the things asked about which go through each other and which hang in the air. It tells what is so, not what is wrong: a lamp may hang, and somebody sinks into
 a cushion. A program that does not call it does not carry it.
 
-- **Through each other:** of the sides of all triangles of one thing, what lies inside another, and how far under its surface. The deepest place found is told; what is less deep than
-  `deeper`, a centimetre, only touches.
+- **Through each other** are two things when a side of a triangle of one lies inside the other. It is told how far, and which way along the axes, one has to be moved to come free, by the
+  shortest such move, and where they are deepest in each other. What comes free by less than `least`, a centimetre, only touches. How deep they are is not told: a post right through a thin
+  board is no deeper in it than half the board.
 - **An inside** is had by a piece of a mesh whose surface has no hole. One with a hole can be in another, but nothing in it; of two such whose surfaces meet, only that is told (`unsure`).
 - **Joined** is what is no farther apart than `joined`, a centimetre, or meets. What is joined, through others too, to a thing that reaches as low as the lowest, stands; all else hangs, and
   is told with the nearest thing it is not joined to.

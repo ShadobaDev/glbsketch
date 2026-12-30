@@ -34,6 +34,10 @@ constexpr std::size_t k_fewTriangles = 4;     //!< Not parted further.
 constexpr float       k_oneCorner    = 1e-5f; //!< Corners no farther apart along any axis are one, in metres.
 constexpr float       k_cell         = 1e-4f; //!< Corners are looked for in cells so wide.
 constexpr float       k_parallel     = 1e-12f;
+constexpr float       k_touch        = 5e-4f; //!< No deeper than this, two things only touch, in metres.
+constexpr float       k_firstStep    = 5e-3f; //!< How far a thing is moved at first to see whether it comes free, in metres,
+constexpr float       k_laterStep    = 0.1f;  //!< and then by this share of how far it has come.
+constexpr float       k_fine         = 5e-4f; //!< How finely that is told, in metres.
 constexpr float       k_endless      = std::numeric_limits<float>::infinity();
 
 /// Ways to look for a surface in, along no wall there is likely to be. Two of three decide: one may slip through a seam.
@@ -327,13 +331,13 @@ public:
             }
         Checked out;
         for (const auto& [pair, deepest] : m_through)
-            if (deepest.depth > m_options.deeper)
-                out.through.push_back({pair.first, pair.second, deepest.depth, deepest.at});
-        std::ranges::stable_sort(out.through, std::ranges::greater{}, &Checked::Through::depth);
+            if (const Vec3 move = wayOut(pair, deepest.depth); length(move) > m_options.least)
+                out.through.push_back({pair.first, pair.second, move, deepest.at});
+        std::ranges::stable_sort(out.through, std::ranges::greater{}, [](const Checked::Through& t) { return length(t.move); });
         for (const auto& pair : m_unsure)
             if (std::ranges::none_of(out.through, [&](const Checked::Through& t) { return t.first == pair.first && t.second == pair.second; }))
                 out.unsure.push_back(pair);
-        if (!findHanging(out))
+        if (!findHanging(out) || m_stop.stop_requested())
             return std::nullopt;
         return out;
     }
@@ -356,9 +360,16 @@ private:
     {
         const Pair pair = pairOf(a.object(), b.object());
         bool       cut  = false;
-        if (!sink(a, b, pair, cut) || !sink(b, a, pair, cut))
+        Deepest    deepest;
+        if (const auto known = m_through.find(pair); known != m_through.end())
+            deepest = known->second;
+        sink(a, {}, b, k_endless, deepest, cut);
+        sink(b, {}, a, k_endless, deepest, cut);
+        if (m_stop.stop_requested())
             return false;
-        if (cut && !a.closed() && !b.closed() && -between(a.box(), b.box()) > m_options.deeper)
+        if (deepest.depth > k_touch)
+            m_through[pair] = deepest;
+        if (cut && !a.closed() && !b.closed() && -between(a.box(), b.box()) > m_options.least)
             m_unsure.insert(pair);
         if (root(pair.first) == root(pair.second))
             return true;
@@ -384,14 +395,27 @@ private:
         return most;
     }
 
-    /// Looks for the deepest place of \p a's sides in \p b. \param[out] cut Set when one crosses its surface.
-    [[nodiscard]] bool sink(const Piece& a, const Piece& b, const Pair& pair, bool& cut)
+    /**
+     * \brief Looks for the deepest place of the sides of \p a, moved by \p move, in \p b.
+     * \param enough Deeper than this, it is not looked for any longer.
+     * \param[in,out] deepest The deepest place so far.
+     * \param[out] cut Set when a side crosses the surface of \p b.
+     */
+    void sink(const Piece& a, Vec3 move, const Piece& b, float enough, Deepest& deepest, bool& cut) const
     {
-        for (const Corners& t : a.triangles()) {
-            if (m_stop.stop_requested())
+        const auto near = [&](const Box& unmoved) {
+            const Box box{unmoved.low + move, unmoved.high + move};
+            if (between(box, b.box()) > 0 || deepest.depth > enough || m_stop.stop_requested())
                 return false;
+            // With no surface as near as its corners, a box is wholly in or wholly out: most are, and are done with at once.
+            const Vec3  centre = (box.low + box.high) * 0.5f;
+            const float reach  = length(box.high - centre);
+            return b.distance({centre, {}}, reach) < reach || (b.closed() && b.has(centre));
+        };
+        a.visit(near, [&](const Corners& t) {
             for (std::size_t i = 0; i < 3; ++i) {
-                const Segment s = side(t, i);
+                Segment s = side(t, i);
+                s.from    = s.from + move;
                 if (between(boxOf(s), b.box()) > 0)
                     continue;
                 std::vector<float> ends = b.cuts(s);
@@ -400,7 +424,6 @@ private:
                     continue;
                 ends.insert(ends.end(), {0, 1});
                 std::ranges::sort(ends);
-                Deepest& deepest = m_through[pair];
                 for (std::size_t k = 1; k < ends.size(); ++k) {
                     const Vec3  p     = s.from + s.way * ((ends[k - 1] + ends[k]) / 2);
                     const float depth = depthIn(b, p, deepest.depth);
@@ -408,8 +431,55 @@ private:
                         deepest = {depth, p};
                 }
             }
+        });
+    }
+
+    /// Whether the first of \p pair, moved by \p move, is out of the second.
+    [[nodiscard]] bool isFree(const Pair& pair, Vec3 move) const
+    {
+        Deepest deepest{.depth = k_touch, .at = {}};
+        bool    cut = false;
+        for (const Piece& a : m_pieces) {
+            if (a.object() != pair.first)
+                continue;
+            for (const Piece& b : m_pieces) {
+                if (b.object() != pair.second || between({a.box().low + move, a.box().high + move}, b.box()) > 0)
+                    continue;
+                sink(a, move, b, k_touch, deepest, cut);
+                sink(b, move * -1, a, k_touch, deepest, cut);
+                if (deepest.depth > k_touch)
+                    return false;
+            }
         }
         return true;
+    }
+
+    /// The shortest move along an axis that takes the first of \p pair out of the second, a place of one being \p depth deep in the
+    /// other: no shorter move takes that out. When stopped, anything.
+    [[nodiscard]] Vec3 wayOut(const Pair& pair, float depth) const
+    {
+        constexpr std::array<Vec3, 6> k_axes{{{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}}};
+        // All six ways a step at a time: the first that is free is the shortest but for a step, and what lies farther is not looked at.
+        const auto next = [](float far) { return far + std::max(k_firstStep, far * k_laterStep); };
+        for (float blocked = depth - k_touch, far = next(blocked);; blocked = far, far = next(far)) {
+            Vec3  best;
+            float least = k_endless;
+            for (const Vec3& axis : k_axes) {
+                if (!isFree(pair, axis * std::min(far, least)))
+                    continue;
+                float in = blocked, out = std::min(far, least);
+                while (out - in > k_fine) {
+                    const float between = (in + out) / 2;
+                    (isFree(pair, axis * between) ? out : in) = between;
+                }
+                if (out < least) {
+                    least = out;
+                    best  = axis * out;
+                }
+            }
+            if (least < k_endless || m_stop.stop_requested())
+                return best;
+        }
     }
 
     /// How deep \p p is in \p piece; nothing when it is outside, or no deeper than \p least.
@@ -476,7 +546,7 @@ private:
 
 std::optional<Checked> check(const Scene& scene, std::span<const std::size_t> objects, const CheckOptions& options, std::stop_token stop)
 {
-    if (!(options.deeper > 0 && options.joined > 0))
+    if (!(options.least > 0 && options.joined > 0))
         throw std::invalid_argument("glbsketch: things are checked to more than nothing");
     return Checking(scene.data(), objects, options, std::move(stop)).answer();
 }

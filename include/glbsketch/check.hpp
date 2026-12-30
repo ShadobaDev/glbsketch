@@ -26,7 +26,7 @@ namespace glbsketch {
 
 /// How finely a scene is checked, in metres.
 struct CheckOptions {
-    float deeper = 0.01f; //!< Things less deep in each other are not told: they touch.
+    float least  = 0.01f; //!< Two things in each other that come free by a shorter move are not told: they touch.
     float joined = 0.01f; //!< Things no farther apart hold on to each other.
 };
 
@@ -35,10 +35,10 @@ struct Checked {
     /// Two things in each other.
     struct Through {
         std::size_t first = 0, second = 0;
-        /// How far under the other's surface one of them goes, at the deepest place found; it is looked for along the sides of their
-        /// triangles, so they are at least so deep. A post right through a board is half the board deep in it.
-        float depth = 0;
-        Vec3  at; //!< That place.
+        /// The shortest move along an axis that takes the first out of the second; the second comes free by the opposite one. Of a post right
+        /// through a board it is the way to the board's edge or to the post's end, not the board's thickness.
+        Vec3 move;
+        Vec3 at; //!< The deepest place found of one of them in the other.
     };
     /// A thing that is joined, through others too, to nothing that reaches as low as the lowest.
     struct Hanging {
@@ -47,7 +47,7 @@ struct Checked {
         float                      distance = 0; //!< To it.
     };
 
-    std::vector<Through> through; //!< The deepest first.
+    std::vector<Through> through; //!< The longest move first.
     std::vector<Hanging> hanging; //!< In the scene's order.
     /// Things whose surfaces meet and both have holes, so that neither has an inside to be in: how deep they are is not known.
     std::vector<std::pair<std::size_t, std::size_t>> unsure;

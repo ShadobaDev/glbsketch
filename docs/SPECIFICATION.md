@@ -46,6 +46,15 @@ Two objects never have both the same name and the same version, as a program ref
 | `chair`, `chair` | `chair`, `chair (2)`: two chairs, both drawn |
 | `Mara@sits`, `Mara@sits` | `Mara@sits`, `Mara@sits (2)` |
 
+### What a file says of a thing
+
+A node may keep data of its maker's own (`extras` in glTF). `Object::extras` hands it on as the JSON the file has, neither read nor checked, and
+`Object::node` tells which of the file's nodes it is. What it means is the program's.
+
+`withExtras()` gives the file with other extras on one node. It takes bytes and gives bytes: writing the file, and keeping what is to stay of the old
+extras, are the program's. Nothing else in the file changes, whether it is known here or not. The same goes for a damaged file as in *A file is not trusted*,
+as far as it is looked at: up to that node.
+
 ## A shot
 
 A `Shot` is all that decides a picture of a scene but its size: the camera, the light, which version of each thing is shown and what is
@@ -86,6 +95,9 @@ can leave one out without drawing again. Where nothing is seen, there is nothing
 - **Two lines that would run together are one:** where what is between them is no wider than twice a line and long, the weaker goes. A skirting board has its edge close by
   and is one line farther off. An outline, where something stands before what is behind it, always stays, and so do both sides of a thin thing.
 - **Grid:** on flat surfaces, half a metre to a square unless `gridEvery` says otherwise.
+- **Subjects:** things named in `DrawOptions::subjects` are told from the rest. For each pixel, `seen` says which of them has its surface there and `lined` which has the line,
+  so that a program can colour, fill or cut them out. A line between two things is the nearer one's; where they touch, a foot and the floor, it is the subject's: the floor drawn without
+  the foot has no line there. What stands before a subject keeps its own. The picture itself is the same with subjects and without.
 - **`fineness`** is how many rays go across a pixel and down it: 1 while the camera moves, 2 to keep.
 - **The same input gives the same picture,** however many threads draw it. A picture of any height takes no more than about 200 MB while it is drawn.
 - **It stops** within a few rows when asked to (`std::stop_token`), and then gives nothing.

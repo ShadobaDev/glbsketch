@@ -52,7 +52,7 @@ std::vector<std::vector<int>> lines(const std::function<Point(int, int)>& met)
     std::vector<std::vector<int>> out;
     for (int y = 0; y < k_side; ++y) {
         std::vector<std::uint8_t> row(k_side);
-        finder.ink(y, row.data());
+        finder.ink(y, row.data(), {}, nullptr);
         out.emplace_back();
         for (int x = 0; x < k_side; ++x)
             if (row[static_cast<std::size_t>(x)] > 0)

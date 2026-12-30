@@ -328,7 +328,14 @@ private:
         std::string version = mark == said.npos ? std::string() : trimmed(std::string_view(said).substr(mark + 1));
         if (name.empty())
             name = "object " + std::to_string(number + 1);
-        m_out.objects.push_back({std::move(name), std::move(version), box});
+        m_out.objects.push_back({std::move(name), std::move(version), box, static_cast<std::size_t>(root.node - m_file->nodes), extrasOf(root.node->extras)});
+    }
+
+    /// As the file has it: of a string, cgltf leaves the quotes out.
+    [[nodiscard]] std::string extrasOf(const cgltf_extras& extras) const
+    {
+        const std::string said = extras.data ? extras.data : "";
+        return extras.data && m_file->json[extras.start_offset - 1] == '"' ? '"' + said + '"' : said;
     }
 
     /// Adds the triangles of one piece of a mesh.

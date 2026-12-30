@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <cstring>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -106,6 +107,88 @@ TEST(SceneRead, NamesSayVersionsAndAreNeverTheSameTwice)
     for (const char* name : {"chair (2)", "chair", "chair"})
         taken.node(withMesh(other, name));
     EXPECT_EQ(namesOf(Scene::read(taken.write())), (std::vector<std::string>{"chair (2)", "chair", "chair (3)"}));
+}
+
+TEST(SceneRead, AnObjectKeepsWhatItsNodeSaysAndWhereThatIs)
+{
+    GlbBuilder b;
+    const int  mesh = square(b);
+    b.node("\"name\":\"camera\"");
+    b.node(withMesh(mesh, "chair"));
+    b.node(withMesh(mesh, "Mara@sits", ",\"extras\":{\"kind\": \"character\"}"));
+    const Scene s = Scene::read(b.write());
+    ASSERT_EQ(s.objects().size(), 2u);
+    EXPECT_EQ(s.objects()[0].extras, "");
+    EXPECT_EQ(s.objects()[0].node, 1u) << "the camera before it is no object, but a node";
+    EXPECT_EQ(s.objects()[1].extras, "{\"kind\": \"character\"}") << "as it is written";
+    EXPECT_EQ(s.objects()[1].node, 2u);
+}
+
+TEST(ExtrasWrite, OnlyTheyChange)
+{
+    const std::string kind = "{\"kind\": \"character\"}";
+    // What a node has, what is written, and what it has then: at the start, in the middle, at the end, alone; an extras of a mesh or
+    // deeper in, and brackets and quotes in a text, are not taken for it.
+    struct Case {
+        std::string had, extras, has;
+    };
+    const std::string rest = "\"name\":\"a \\\"]}\\\\\",\"mesh\":0";
+    for (const Case& c : {Case{rest, kind, "\"extras\":" + kind + "," + rest},
+                          {rest + ",\"extras\":{\"pose\":[1,{}]}", kind, rest + ",\"extras\":" + kind},
+                          {"\"extras\" : 12.5 , " + rest, kind, "\"extras\" : " + kind + " , " + rest},
+                          {rest + ",\"extras\":\"old\"", "", rest},
+                          {rest + ",\"extras\":true,\"scale\":[1,1,1]", " ", rest + ",\"scale\":[1,1,1]"},
+                          {"\"extras\":[],\"mesh\":0", "", "\"mesh\":0"},
+                          {rest, "", rest},
+                          {rest + ",\"extensions\":{\"extras\":1}", "null", "\"extras\":null," + rest + ",\"extensions\":{\"extras\":1}"}}) {
+        const auto file = [](const std::string& members) {
+            GlbBuilder b;
+            square(b);
+            b.node("\"mesh\":0,\"extras\":{\"first\":1}");
+            b.node(members);
+            b.node("");
+            b.more = ",\"unknown to all\":{\"nodes\":[1.50]}";
+            return b.write();
+        };
+        EXPECT_EQ(glbsketch::withExtras(file(c.had), 1, c.extras), file(c.has)) << c.had << " with " << c.extras;
+    }
+
+    GlbBuilder b;
+    square(b);
+    b.node("\"mesh\":0");
+    b.node("");
+    const Bytes on = glbsketch::withExtras(b.write(), 1, kind), off = glbsketch::withExtras(on, 1, "");
+    EXPECT_EQ(off, b.write()) << "a node with nothing else";
+    EXPECT_EQ(Scene::read(glbsketch::withExtras(on, 0, "\"a word\"")).objects()[0].extras, "\"a word\"");
+}
+
+TEST(ExtrasWrite, WhatCannotBeWrittenIsRefused)
+{
+    GlbBuilder b;
+    square(b);
+    b.node("\"mesh\":0");
+    const Bytes file = b.write();
+    for (const char* wrong : {"{", "}", "{]", "\"open", "\"open\\", "{} {}", "1 2", ",", "[1]]"})
+        EXPECT_THROW((void)glbsketch::withExtras(file, 0, wrong), std::invalid_argument) << wrong;
+    EXPECT_THROW((void)glbsketch::withExtras(file, 1, "{}"), std::invalid_argument) << "no such node";
+    const auto why = [](const Bytes& glb, const Limits& limits = {}) -> std::optional<Reason> {
+        try {
+            (void)glbsketch::withExtras(glb, 0, "{}", limits);
+        } catch (const SceneError& e) {
+            return e.reason();
+        }
+        return std::nullopt;
+    };
+    Limits tight;
+    tight.bytes = file.size();
+    EXPECT_EQ(why(file, tight), Reason::TooLarge);
+    EXPECT_EQ(why(Bytes(3)), Reason::NotGlb);
+    EXPECT_EQ(why(Bytes(40)), Reason::NotGlb);
+    Bytes old = file;
+    old[4]    = std::byte{1};
+    EXPECT_EQ(why(old), Reason::NotGlb);
+    EXPECT_EQ(why(Bytes(file.begin(), file.begin() + 16)), Reason::Damaged);
+    EXPECT_EQ(why(Bytes(file.begin(), file.begin() + 60)), Reason::Damaged);
 }
 
 TEST(SceneRead, TheSceneTheFileShowsIsTakenOrItsFirst)
@@ -392,6 +475,16 @@ TEST(SceneRefuse, NoCutOrChangedByteDoesHarm)
     b.node(withMesh(0, "c", ",\"matrix\":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]"), false);
     const Bytes file = b.write();
     ASSERT_EQ(refusal(file), std::nullopt);
+    const auto write = [](const Bytes& to) {
+        try {
+            for (const std::size_t node : {0, 2})
+                EXPECT_GE(glbsketch::withExtras(to, node, "{\"kind\":\"character\"}").size(), to.size());
+        } catch (const SceneError&) {
+        } catch (const std::invalid_argument&) {
+        }
+    };
+    for (std::size_t n = 0; n < file.size(); ++n)
+        write(Bytes(file.begin(), file.begin() + static_cast<std::ptrdiff_t>(n)));
     for (std::size_t n = 0; n < file.size(); ++n)
         EXPECT_NE(refusal(Bytes(file.begin(), file.begin() + static_cast<std::ptrdiff_t>(n))), std::nullopt) << "cut at " << n;
     for (std::size_t n = 0; n < file.size(); ++n)
@@ -399,5 +492,6 @@ TEST(SceneRefuse, NoCutOrChangedByteDoesHarm)
             Bytes changed = file;
             changed[n]    = static_cast<std::byte>(to);
             (void)refusal(changed);
+            write(changed);
         }
 }

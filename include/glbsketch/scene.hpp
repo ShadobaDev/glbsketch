@@ -18,6 +18,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 /**
@@ -48,6 +49,9 @@ struct Object {
     std::string name;    //!< UTF-8, as the file has it. No two objects have both the same name and the same version.
     std::string version; //!< Empty when the name says none.
     Box         box;
+    std::size_t node = 0; //!< The node of the file it was read from: its place in the list `nodes`.
+    /// What the node's maker keeps on it (`extras`): the JSON as the file has it, for the program to read. Empty when there is none.
+    std::string extras;
 };
 
 /// What a file may hold at most. It is somebody else's: past these it is refused before it can fill the memory.
@@ -118,6 +122,20 @@ private:
 
     std::shared_ptr<const SceneData> m_data;
 };
+
+/**
+ * \brief The GLB file \p glb with \p extras on one of its nodes, in place of what was there.
+ *
+ * Only that is changed: all else the file has, known here or not, stays as it is, byte for byte. What is to be kept of the old
+ * extras (\see Object::extras) is the program's to put into the new ones, and to write the file.
+ *
+ * \param node   \see Object::node
+ * \param extras A JSON value, as a rule an object; that it is right within its brackets the program answers for. Empty: none.
+ * \param limits Only the size of the file, which is not to be past it after the change either.
+ * \throws SceneError when \p glb is no GLB, is damaged on the way to the node, or would be too large.
+ * \throws std::invalid_argument when there is no such node, or \p extras is not one whole value.
+ */
+[[nodiscard]] std::vector<std::byte> withExtras(std::span<const std::byte> glb, std::size_t node, std::string_view extras, const Limits& limits = {});
 
 } // namespace glbsketch
 

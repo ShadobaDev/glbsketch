@@ -17,8 +17,10 @@
 #include <cmath>
 #include <limits>
 #include <numeric>
+#include <optional>
 #include <stop_token>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 using namespace glbsketch;
@@ -59,7 +61,8 @@ std::vector<std::string> drawn(const Scene& s, const Shot& shot)
     return out;
 }
 
-bool has(const std::vector<std::string>& in, const std::string& what)
+template <class T>
+bool has(const std::vector<T>& in, const std::type_identity_t<T>& what)
 {
     return std::ranges::find(in, what) != in.end();
 }
@@ -429,6 +432,76 @@ TEST(Draw, TheGridIsHalfAMetreToASquareOrAsAsked)
     EXPECT_EQ(std::accumulate(d->ink.begin(), d->ink.end(), 0), 0);
 }
 
+TEST(Draw, ASubjectIsToldFromTheRest)
+{
+    // Two people on a floor before a far wall, seen from a little above: a low table stands before the first one's legs.
+    GlbBuilder b;
+    b.box("floor", {-10, 0, -1}, {10, 20, 0});
+    b.box("wall", {-10, 20, 0}, {10, 21, 10});
+    b.box("table", {-2, 3, 0}, {0, 3.2f, .6f});
+    b.box("Mara@stands", {-1.4f, 5, 0}, {-.6f, 5.4f, 1.8f});
+    b.box("Mara@sits", {-1.4f, 5, 0}, {-.6f, 5.4f, 1.2f});
+    b.box("Jon", {1, 5, 0}, {1.8f, 5.4f, 1.8f});
+    const Scene s = Scene::read(b.write());
+    Shot        shot;
+    shot.camera.at    = {0, 0, 1.6f};
+    shot.camera.pitch = -10;
+    constexpr int k_width = 600, k_height = 400;
+    const auto    picture = [&](std::vector<std::string> subjects, int fineness = 2) {
+        DrawOptions o = small(k_width, k_height);
+        o.fineness    = fineness;
+        o.subjects    = std::move(subjects);
+        return *draw(s, shot, o);
+    };
+    const Drawing plain = picture({}), d = picture({"nobody", "Mara", "Jon"});
+    EXPECT_TRUE(plain.seen.empty());
+    EXPECT_TRUE(plain.lined.empty());
+    EXPECT_EQ(d.ink, plain.ink) << "telling them apart changes nothing in the picture";
+    EXPECT_EQ(d.shade, plain.shade);
+
+    std::vector<std::optional<Seen>> met; // at each pixel's middle
+    for (int y = 0; y < k_height; ++y)
+        for (int x = 0; x < k_width; ++x)
+            met.push_back(seenAt(s, shot, static_cast<float>(k_width) / k_height, (static_cast<float>(x) + .5f) / k_width, (static_cast<float>(y) + .5f) / k_height));
+    for (const int fineness : {1, 3}) {
+        const Drawing p = picture({"nobody", "Mara", "Jon"}, fineness);
+        int           pixels = 0;
+        for (int y = 0; y < k_height; ++y)
+            for (int x = 0; x < k_width; ++x) {
+                const auto at   = static_cast<std::size_t>(y * k_width + x);
+                const auto name = met[at] ? s.objects()[met[at]->object].name : "";
+                if (p.ink[at] == 0) { // a line's own pixels may be on either side of the edge
+                    EXPECT_EQ(p.seen[at], name == "Mara" ? 2 : name == "Jon" ? 3 : 0) << x << ", " << y;
+                    EXPECT_EQ(p.lined[at], 0) << x << ", " << y;
+                }
+                pixels += p.seen[at] > 0 ? 1 : 0;
+            }
+        EXPECT_GT(pixels, 1000);
+    }
+
+    // Whose the lines are, down through the middle of each and across their sides.
+    const auto at = [&](float x, float y, float z) { // where a point of the scene is in the picture
+        for (int i = 0; i < k_width * k_height; ++i)
+            if (const auto& seen = met[static_cast<std::size_t>(i)]; seen && std::hypot(seen->point.x - x, seen->point.y - y, seen->point.z - z) < .02f)
+                return std::pair{i % k_width, i / k_width};
+        ADD_FAILURE() << "not seen: " << x << ", " << y << ", " << z;
+        return std::pair{k_width / 2, k_height / 2};
+    };
+    const auto linesAround = [&](std::pair<int, int> place) { // whose lines are within a few pixels
+        std::vector<int>  out;
+        constexpr int     k_round = 4;
+        for (int y = place.second - k_round; y <= place.second + k_round; ++y)
+            for (int x = place.first - k_round; x <= place.first + k_round; ++x)
+                if (const auto pixel = static_cast<std::size_t>(y * k_width + x); d.ink[pixel] > 0 && !has(out, d.lined[pixel]))
+                    out.push_back(d.lined[pixel]);
+        return out;
+    };
+    using Whose = std::vector<int>;
+    EXPECT_EQ(linesAround(at(-1.39f, 5, 1)), Whose{2}) << "before the wall and the floor far behind, the line is hers";
+    EXPECT_EQ(linesAround(at(1.4f, 5, .02f)), Whose{3}) << "where he stands on the floor it is his, though the floor there is nearer";
+    EXPECT_EQ(linesAround(at(-1, 3, .59f)), Whose{0}) << "the table before her keeps its own";
+}
+
 TEST(Draw, ItIsTheSameHoweverManyThreadsDrawIt)
 {
     const Scene s = room();
@@ -439,6 +512,7 @@ TEST(Draw, ItIsTheSameHoweverManyThreadsDrawIt)
     o.height        = 45;
     o.line          = 3;
     o.grid          = true;
+    o.subjects      = {"Mara"};
     o.threads       = 1;
     const auto one  = draw(s, shot, o);
     o.threads       = 7;
@@ -446,6 +520,8 @@ TEST(Draw, ItIsTheSameHoweverManyThreadsDrawIt)
     EXPECT_EQ(one->ink, many->ink);
     EXPECT_EQ(one->shade, many->shade);
     EXPECT_EQ(one->grid, many->grid);
+    EXPECT_EQ(one->seen, many->seen);
+    EXPECT_EQ(one->lined, many->lined);
 }
 
 TEST(Draw, ATallPictureHasNoSeamWhereOneBandEnds)
@@ -492,6 +568,11 @@ TEST(Draw, ItStopsWhenAskedAndRefusesWhatCannotBeDrawn)
         o.grid = true;
         EXPECT_THROW((void)draw(s, {}, o), std::invalid_argument);
     }
+    DrawOptions crowd = small(9, 9);
+    crowd.subjects.assign(255, "box");
+    EXPECT_TRUE(draw(s, {}, crowd));
+    crowd.subjects.emplace_back("one too many");
+    EXPECT_THROW((void)draw(s, {}, crowd), std::invalid_argument);
     Shot away;
     away.camera.yaw = 180;
     EXPECT_FALSE(seenAt(s, away, 1, .5f, .5f));

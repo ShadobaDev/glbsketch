@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 project(glbsketch
-    VERSION 0.1.2
+    VERSION 0.1.3
     DESCRIPTION "Draws a 3D scene (GLB) from a camera as a sketch: lines, shadow and a perspective grid"
     LANGUAGES C CXX)
 
@@ -20,11 +20,13 @@ FetchContent_MakeAvailable(cgltf)
 # Built from its sources by whoever uses it, so it is static and says nothing of installing.
 add_library(glbsketch STATIC
     include/glbsketch/camera.hpp
+    include/glbsketch/check.hpp
     include/glbsketch/drawing.hpp
     include/glbsketch/scene.hpp
     include/glbsketch/shot.hpp
     src/camera.cpp
     src/cgltf.c
+    src/check.cpp
     src/drawing.cpp
     src/extras_writer.cpp
     src/glb_reader.cpp src/glb_reader.hpp

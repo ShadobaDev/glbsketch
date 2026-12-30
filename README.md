@@ -45,7 +45,7 @@ It is built with your program, from its sources; it needs CMake 3.25 and a C++20
 include(FetchContent)
 FetchContent_Declare(glbsketch
     GIT_REPOSITORY https://github.com/ShadobaDev/glbsketch.git
-    GIT_TAG        0.1.2)
+    GIT_TAG        0.1.3)
 FetchContent_MakeAvailable(glbsketch)
 target_link_libraries(my_program PRIVATE glbsketch::glbsketch)
 ```

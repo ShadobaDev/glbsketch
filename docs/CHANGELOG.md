@@ -8,7 +8,7 @@ Changes between releases, for users of glbsketch. Versioning follows the pre-1.0
 ### Added
 
 - **Things told from the rest of the picture** (`DrawOptions::subjects`): whose surface and whose line is on each pixel, to colour, fill or cut them out.
-- **What a file says of a thing** (`Object::extras`), and which of its nodes the thing is (`Object::node`).
+- **What a file says of a thing** (`Object::extras`), read and written: `withExtras()` changes it on one node (`Object::node`) and leaves all else in the file as it is.
 
 ## [0.1.1] — 2026-12-26
 

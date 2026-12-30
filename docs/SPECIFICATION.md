@@ -49,7 +49,11 @@ Two objects never have both the same name and the same version, as a program ref
 ### What a file says of a thing
 
 A node may keep data of its maker's own (`extras` in glTF). `Object::extras` hands it on as the JSON the file has, neither read nor checked, and
-`Object::node` tells which of the file's nodes it is: what it means, and writing it, are the program's.
+`Object::node` tells which of the file's nodes it is. What it means is the program's.
+
+`withExtras()` gives the file with other extras on one node. It takes bytes and gives bytes: writing the file, and keeping what is to stay of the old
+extras, are the program's. Nothing else in the file changes, whether it is known here or not. The same goes for a damaged file as in *A file is not trusted*,
+as far as it is looked at: up to that node.
 
 ## A shot
 

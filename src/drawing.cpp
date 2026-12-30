@@ -31,6 +31,8 @@ namespace {
 
 constexpr int k_finest = 8;
 
+constexpr std::size_t k_mostSubjects = 255; //!< A byte tells them apart, and 0 is none.
+
 /// A picture is drawn in bands of so many rays, each held whole while it is drawn (some 190 MB): a tall picture would
 /// take gigabytes at once.
 constexpr std::size_t k_bandRays = 4'000'000;
@@ -98,6 +100,18 @@ public:
     {
         const float yaw = m_light.sunYaw * k_degree, up = m_light.sunHeight * k_degree;
         m_sun  = {std::sin(yaw) * std::cos(up), std::cos(yaw) * std::cos(up), std::sin(up)};
+        if (options.subjects.empty())
+            return;
+        std::vector<std::uint8_t> numbers;
+        for (const Object& o : scene.objects) {
+            const auto at = std::ranges::find(options.subjects, o.name);
+            numbers.push_back(at == options.subjects.end() ? std::uint8_t{0} : static_cast<std::uint8_t>(at - options.subjects.begin() + 1));
+        }
+        for (const Triangle& t : scene.triangles) {
+            if (t.part >= m_subjects.size())
+                m_subjects.resize(t.part + std::size_t{1});
+            m_subjects[t.part] = numbers[t.object];
+        }
     }
 
     /// \return Whether it was not stopped.
@@ -122,6 +136,7 @@ private:
         m_points.resize(count);
         m_ink.resize(count);
         m_grid.resize(m_options.grid ? count : 0);
+        m_whose.resize(m_subjects.empty() ? 0 : count);
         m_lines.start(m_points, m_top, bottom);
         const auto looked = crew.each(m_top, bottom, [&](int y) {
             for (int x = 0; x < m_columns; ++x)
@@ -131,7 +146,7 @@ private:
                && crew.each(m_top, bottom, [&](int y) { m_lines.mend(y); })
                && crew.each(inked, std::min(m_rows, lines + 1), [&](int y) { m_lines.joinSlivers(y); })
                && crew.each(inked, lines, [&](int y) {
-                      m_lines.ink(y, &m_ink[place(0, y)]);
+                      m_lines.ink(y, &m_ink[place(0, y)], m_subjects, m_whose.empty() ? nullptr : &m_whose[place(0, y)]);
                       if (m_options.grid)
                           gridRow(y);
                   }) && crew.each(first, last, [&](int y) { fillRow(y, out); });
@@ -180,7 +195,24 @@ private:
                 out.shade[pixel] = part(dark);
             if (m_options.grid)
                 out.grid[pixel] = part(gridded);
+            if (!m_subjects.empty())
+                tellWhose(x, y, pixel, out);
         }
+    }
+
+    /// Whose a pixel is: its surface by the ray at its middle, its line by the darkest over it.
+    void tellWhose(int x, int y, std::size_t pixel, Drawing& out) const
+    {
+        const int    fine   = m_options.fineness;
+        const Point& middle = m_points[place(x * fine + fine / 2, y * fine + fine / 2)];
+        out.seen[pixel]     = middle.met ? m_subjects[middle.part] : std::uint8_t{0};
+        int dark = 0;
+        for (int b = std::max(m_top, y * fine - m_line + 1); b < (y + 1) * fine; ++b)
+            for (int a = std::max(0, x * fine - m_line + 1); a < (x + 1) * fine; ++a)
+                if (const std::size_t at = place(a, b); m_ink[at] > dark || (m_ink[at] == dark && out.lined[pixel] == 0)) {
+                    dark             = m_ink[at];
+                    out.lined[pixel] = m_whose[at];
+                }
     }
 
     [[nodiscard]] Point look(int x, int y) const
@@ -239,10 +271,11 @@ private:
     const int                       m_line;            //!< In rays.
     LineFinder                      m_lines;
     Vec3                            m_sun;
+    std::vector<std::uint8_t>       m_subjects; //!< For each part, the number of the subject it is of; empty when none are asked for.
     // Of the band being drawn, for each ray:
     int                       m_top = 0; //!< The band's first row of rays.
     std::vector<Point>        m_points;
-    std::vector<std::uint8_t> m_ink, m_grid;
+    std::vector<std::uint8_t> m_ink, m_grid, m_whose;
 };
 
 [[nodiscard]] unsigned threadsFor(const DrawOptions& options)
@@ -264,6 +297,8 @@ std::optional<Drawing> draw(const Scene& scene, const Shot& shot, const DrawOpti
         throw std::invalid_argument("glbsketch: a line is up to 24 pixels wide, and wider than none");
     if (options.grid && !(options.gridEvery > 0 && std::isfinite(options.gridEvery)))
         throw std::invalid_argument("glbsketch: a square of the grid is longer than nothing");
+    if (options.subjects.size() > k_mostSubjects)
+        throw std::invalid_argument("glbsketch: no more than 255 things are told from the rest");
 
     const auto pixels = static_cast<std::size_t>(options.width) * static_cast<std::size_t>(options.height);
     Drawing    out;
@@ -272,6 +307,8 @@ std::optional<Drawing> draw(const Scene& scene, const Shot& shot, const DrawOpti
     out.ink.resize(pixels);
     out.shade.resize(options.shade ? pixels : 0);
     out.grid.resize(options.grid ? pixels : 0);
+    for (auto* whose : {&out.seen, &out.lined})
+        whose->resize(options.subjects.empty() ? 0 : pixels);
     const bool whole = Painter(scene.data(), shot, options).draw(Crew(threadsFor(options), stop), out);
     return whole ? std::optional<Drawing>(std::move(out)) : std::nullopt;
 }

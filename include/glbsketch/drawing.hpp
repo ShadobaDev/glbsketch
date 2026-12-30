@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <optional>
 #include <stop_token>
+#include <string>
 #include <vector>
 
 namespace glbsketch {
@@ -34,18 +35,26 @@ struct DrawOptions {
     bool     grid     = false; //!< The perspective grid, on the flat surfaces.
     unsigned threads  = 0;     //!< 0: as many as the computer has, but for two.
     float    gridEvery = 0.5f; //!< Metres to a square of the grid.
+    /// Things to be told from the rest of the picture, by name, whichever their version; at most 255. \see Drawing::seen
+    std::vector<std::string> subjects = {};
 };
 
 /**
  * \brief A picture as its parts, to be coloured by the program: how much of each is on a pixel, 0 to 255.
  *
  * Row by row from the top, a byte to a pixel. A part not asked for is empty.
+ *
+ * With DrawOptions::subjects, two more say whose a pixel is: 1 is the first subject, 2 the second, 0 none of them. They have no
+ * shades between: the edge of a subject lies under its line.
  */
 struct Drawing {
     int                       width = 0, height = 0;
     std::vector<std::uint8_t> ink;   //!< The lines.
     std::vector<std::uint8_t> shade; //!< The shadow.
     std::vector<std::uint8_t> grid;
+    std::vector<std::uint8_t> seen;  //!< Whose surface is there.
+    /// Whose line is there. One between two things is the nearer one's; where they only touch, as a foot and the floor, the subject's.
+    std::vector<std::uint8_t> lined;
 };
 
 /**
@@ -55,7 +64,7 @@ struct Drawing {
  *
  * \param stop Asked to stop, it gives up within a few rows: the camera has moved on.
  * \return Nothing when it was stopped.
- * \throws std::invalid_argument for a size, fineness, line or grid that cannot be drawn.
+ * \throws std::invalid_argument for a size, fineness, line or grid that cannot be drawn, and for too many subjects.
  */
 [[nodiscard]] std::optional<Drawing> draw(const Scene& scene, const Shot& shot, const DrawOptions& options, std::stop_token stop = {});
 

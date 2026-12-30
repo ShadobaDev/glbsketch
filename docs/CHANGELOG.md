@@ -3,6 +3,13 @@
 Changes between releases, for users of glbsketch. Versioning follows the pre-1.0 rules in
 [TODO.md](TODO.md): breaking changes bump the MINOR, additions and fixes the PATCH.
 
+## [0.1.2]
+
+### Added
+
+- **Things told from the rest of the picture** (`DrawOptions::subjects`): whose surface and whose line is on each pixel, to colour, fill or cut them out.
+- **What a file says of a thing** (`Object::extras`), and which of its nodes the thing is (`Object::node`).
+
 ## [0.1.1] — 2026-12-26
 
 ### Added

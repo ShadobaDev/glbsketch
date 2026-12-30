@@ -245,7 +245,7 @@ std::optional<std::uint32_t> LineFinder::beyond(const Run& run) const
     return m_met[onward ? after : before];
 }
 
-void LineFinder::ink(int y, std::uint8_t* row) const
+void LineFinder::ink(int y, std::uint8_t* row, const std::vector<std::uint8_t>& numbers, std::uint8_t* whose) const
 {
     for (int x = 0; x < m_columns; ++x) {
         const std::size_t at   = place(x, y);
@@ -254,8 +254,26 @@ void LineFinder::ink(int y, std::uint8_t* row) const
             const bool here = m_taken[at] != m_met[at], there = m_taken[next] != m_met[next];
             return (found != 0 ? here || there : here && there) ? between((*m_points)[m_taken[at]], (*m_points)[m_taken[next]]) : found;
         };
-        row[x] = std::max(x + 1 < m_columns ? line(at + 1, m_right[at]) : std::uint8_t{0}, y + 1 < m_rows ? line(place(x, y + 1), m_down[at]) : std::uint8_t{0});
+        const std::uint8_t right = x + 1 < m_columns ? line(at + 1, m_right[at]) : std::uint8_t{0}, down = y + 1 < m_rows ? line(place(x, y + 1), m_down[at]) : std::uint8_t{0};
+        row[x] = std::max(right, down);
+        if (!whose)
+            continue;
+        const auto owner = [&](std::uint8_t dark, std::size_t next) {
+            return dark > 0 && dark == row[x] ? ownerOf((*m_points)[m_taken[at]], (*m_points)[m_taken[next]], numbers) : std::uint8_t{0};
+        };
+        whose[x] = owner(right, at + 1);
+        if (whose[x] == 0)
+            whose[x] = owner(down, at + static_cast<std::size_t>(m_columns));
     }
+}
+
+/// Whose the line between two rays is, as \p numbers has it for each part.
+std::uint8_t LineFinder::ownerOf(const Point& a, const Point& b, const std::vector<std::uint8_t>& numbers) const noexcept
+{
+    const auto of = [&](const Point& p) { return p.met ? numbers[p.part] : std::uint8_t{0}; };
+    const std::uint8_t first = of(a), second = of(b), nearer = a.distance < b.distance ? first : second;
+    const bool         touch = a.met && b.met && !apart(a, b, std::max(offPlane(a, b), offPlane(b, a)));
+    return touch && nearer == 0 ? std::max(first, second) : nearer;
 }
 
 } // namespace glbsketch

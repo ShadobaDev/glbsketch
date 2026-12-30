@@ -48,6 +48,9 @@ struct Object {
     std::string name;    //!< UTF-8, as the file has it. No two objects have both the same name and the same version.
     std::string version; //!< Empty when the name says none.
     Box         box;
+    std::size_t node = 0; //!< The node of the file it was read from: its place in the list `nodes`.
+    /// What the node's maker keeps on it (`extras`): the JSON as the file has it, for the program to read. Empty when there is none.
+    std::string extras;
 };
 
 /// What a file may hold at most. It is somebody else's: past these it is refused before it can fill the memory.

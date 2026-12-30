@@ -108,6 +108,21 @@ TEST(SceneRead, NamesSayVersionsAndAreNeverTheSameTwice)
     EXPECT_EQ(namesOf(Scene::read(taken.write())), (std::vector<std::string>{"chair (2)", "chair", "chair (3)"}));
 }
 
+TEST(SceneRead, AnObjectKeepsWhatItsNodeSaysAndWhereThatIs)
+{
+    GlbBuilder b;
+    const int  mesh = square(b);
+    b.node("\"name\":\"camera\"");
+    b.node(withMesh(mesh, "chair"));
+    b.node(withMesh(mesh, "Mara@sits", ",\"extras\":{\"kind\": \"character\"}"));
+    const Scene s = Scene::read(b.write());
+    ASSERT_EQ(s.objects().size(), 2u);
+    EXPECT_EQ(s.objects()[0].extras, "");
+    EXPECT_EQ(s.objects()[0].node, 1u) << "the camera before it is no object, but a node";
+    EXPECT_EQ(s.objects()[1].extras, "{\"kind\": \"character\"}") << "as it is written";
+    EXPECT_EQ(s.objects()[1].node, 2u);
+}
+
 TEST(SceneRead, TheSceneTheFileShowsIsTakenOrItsFirst)
 {
     GlbBuilder b;

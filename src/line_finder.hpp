@@ -69,7 +69,9 @@ public:
     void findStrays(int y);  //!< Step 2: rays that met the end of a surface where it lies in another are taken for the one beside them.
     void mend(int y);        //!< Step 3: the lines beside strays.
     void joinSlivers(int y); //!< Step 4: rays between two lines too near to each other are taken for the surface beyond the weaker one.
-    void ink(int y, std::uint8_t* row) const; //!< Step 5: for each ray, how dark the line is to the next one or the one below.
+    /// Step 5: for each ray, how dark the line is to the next one or the one below; and in \p whose, if there is one, whose it is,
+    /// by the number \p numbers has for each part.
+    void ink(int y, std::uint8_t* row, const std::vector<std::uint8_t>& numbers, std::uint8_t* whose) const;
 
 private:
     /// Rays side by side in a row or a column with no line between them, and a line at both ends.
@@ -98,6 +100,8 @@ private:
 
     [[nodiscard]] std::uint8_t between(const Point& a, const Point& b) const noexcept;
     [[nodiscard]] bool         apart(const Point& a, const Point& b, float off) const noexcept;
+
+    [[nodiscard]] std::uint8_t ownerOf(const Point& a, const Point& b, const std::vector<std::uint8_t>& numbers) const noexcept;
 
     [[nodiscard]] std::optional<std::size_t> strayTo(std::size_t at, bool across) const;
 

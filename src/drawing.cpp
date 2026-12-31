@@ -19,6 +19,7 @@
 #include "vector_math.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <stdexcept>
@@ -70,6 +71,17 @@ struct Source {
 {
     const float share = static_cast<float>(missed) / static_cast<float>(all);
     return static_cast<std::uint8_t>(std::lround(share * share * k_dark));
+}
+
+/// How far \p at, on \p t, is under the round surface the triangle stands for: up to the planes its corners' normals say, each as
+/// much as the place is that corner's. \p side: 1, or -1 where the triangle is seen from behind.
+[[nodiscard]] Vec3 upToRound(const Triangle& t, const Hit& hit, Vec3 at, float side)
+{
+    const std::array<float, 3> shares{1 - hit.u - hit.v, hit.u, hit.v};
+    Vec3                       up;
+    for (std::size_t i = 0; i < shares.size(); ++i)
+        up = up + t.normals[i] * (shares[i] * side * std::max(0.f, side * dot(t.corners[i] - at, t.normals[i])));
+    return up;
 }
 
 /// Threads that share out rows among themselves, one at a time: some rows take much longer than others.
@@ -247,17 +259,21 @@ private:
         p.normal          = unit(t.normals[0] * (1 - hit.u - hit.v) + t.normals[1] * hit.u + t.normals[2] * hit.v);
         // From which side it is seen, the triangle tells: near the rim of a round thing its normals already lean away.
         const Vec3 flat = cross(t.corners[1] - t.corners[0], t.corners[2] - t.corners[0]);
-        if (dot(flat, way) * dot(flat, p.normal) > 0)
-            p.normal = p.normal * -1;
+        const float side = dot(flat, way) * dot(flat, p.normal) > 0 ? -1.f : 1.f;
+        p.normal         = p.normal * side;
+        // From the flat triangle, whole triangles would be dark where the round surface is lit, and the shadow's rim would go in steps.
         if (m_options.shade)
-            p.shade = shadeAt(p, t.object);
+            p.shade = shadeAt(p, p.flat ? Vec3{} : upToRound(t, hit, p.at, side), t.object);
         return p;
     }
 
-    /// How dark it is at \p p, on \p object.
-    [[nodiscard]] std::uint8_t shadeAt(const Point& p, std::uint32_t object)
+    /// How dark it is at \p p, on \p object, whose round surface is \p up from there.
+    [[nodiscard]] std::uint8_t shadeAt(const Point& p, Vec3 up, std::uint32_t object)
     {
-        const Vec3        from = p.at + p.normal * k_offSurface;
+        Vec3 from = p.at + p.normal * k_offSurface;
+        // Not to the far side of what it stands in or against: a rock's foot would be dark under the ground.
+        if (const float far = length(up); far < k_offSurface || !m_seen.blocked(from, up * (1 / far), far))
+            from = from + up;
         const std::size_t all  = m_sources.size() + (m_light.sun ? 1 : 0);
         std::size_t       lit  = m_light.sun && dot(p.normal, m_sun) > k_facing && !m_seen.blocked(from, m_sun, k_farAway) ? 1 : 0;
         for (const Source& s : m_sources) {

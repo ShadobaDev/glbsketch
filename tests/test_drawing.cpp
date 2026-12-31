@@ -432,6 +432,70 @@ TEST(Draw, AThingThatShinesStandsNotInItsOwnLight)
     EXPECT_EQ(at(.5f, .7f), 0) << "the floor before it";
 }
 
+TEST(Draw, ShadowEndsInOneLineAcrossARoundThingOfFewSides)
+{
+    constexpr int      k_round = 16, k_up = 10; // sides
+    constexpr float    k_pi    = 3.14159265f, k_away = 5;
+    constexpr Vec3     k_light{.6124f, .3536f, .7071f};  // towards both lights: from behind, 45 degrees up
+    constexpr float    k_facing = .05f, k_rim = .03f; // cosines: where light no longer reaches, and how far off that may be drawn
+    constexpr float    k_ground = -.7f, k_touching = .005f; // metres
+    GlbBuilder         b;
+    b.box("lamp", {60.2f, 39.4f, 69.7f}, {62.2f, 41.4f, 71.7f});
+    b.box("ground", {-9, -9, -9}, {9, 9, k_ground});
+    std::vector<float> points, normals; // of a ball, the normals round
+    const auto         corner = [&](int side, int ring) {
+        const float a = static_cast<float>(side) * 2 * k_pi / k_round, up = static_cast<float>(ring) * k_pi / k_up;
+        const float x = std::sin(up) * std::cos(a), y = std::cos(up), z = std::sin(up) * std::sin(a);
+        points.insert(points.end(), {x, y, z - k_away});
+        normals.insert(normals.end(), {x, y, z});
+    };
+    for (int side = 0; side < k_round; ++side)
+        for (int ring = 0; ring < k_up; ++ring)
+            for (const auto& [s, r] : {std::pair{side, ring}, {side + 1, ring}, {side + 1, ring + 1}, {side, ring}, {side + 1, ring + 1}, {side, ring + 1}})
+                corner(s, r);
+    b.meshes += "{\"primitives\":[{\"attributes\":{\"POSITION\":" + std::to_string(b.points(points)) + ",\"NORMAL\":" + std::to_string(b.points(normals)) + "}}]},";
+    b.node("\"mesh\":2,\"name\":\"ball\"");
+    const Scene   s = Scene::read(b.write());
+    constexpr int k_side = 100;
+    Shot          shot;
+    shot.camera.width = 30;
+    shot.hidden       = {"lamp", "ground"}; // the lamp is in the way of the sun
+    for (const Light& light : {Light{true, 60, 45, {}}, Light{false, 0, 0, {"lamp"}}}) {
+        shot.light      = light;
+        const auto d    = draw(s, shot, small(k_side, k_side));
+        int        lit = 0, dark = 0;
+        for (int y = 0; y < k_side; ++y)
+            for (int x = 0; x < k_side; ++x)
+                if (const auto seen = seenAt(s, shot, 1, (static_cast<float>(x) + .5f) / k_side, (static_cast<float>(y) + .5f) / k_side)) {
+                    const Vec3  out{seen->point.x, seen->point.y - k_away, seen->point.z};
+                    const float towards = (out.x * k_light.x + out.y * k_light.y + out.z * k_light.z) / std::hypot(out.x, out.y, out.z); // a cosine
+                    const bool  shaded  = d->shade[static_cast<std::size_t>(y * k_side + x)] > 0;
+                    dark += shaded && towards > k_facing + k_rim;
+                    lit += !shaded && towards < k_facing - k_rim;
+                }
+        EXPECT_EQ(dark, 0) << "before the shadow's rim on a round ball";
+        EXPECT_EQ(lit, 0) << "past it";
+    }
+    shot.light        = {true, 180, 10, {}}; // from behind the camera, on the ball's lower half too
+    shot.camera       = aimed(Camera{}, {0, k_away - .7f, k_ground});
+    shot.camera.width = 10; // near enough for its foot to show
+    const auto whole  = draw(s, shot, small(k_side, k_side));
+    shot.hidden          = {"lamp"};
+    const auto  standing = draw(s, shot, small(k_side, k_side));
+    int         darker = 0, compared = 0;
+    for (int y = 0; y < k_side; ++y)
+        for (int x = 0; x < k_side; ++x) {
+            const auto seen = seenAt(s, shot, 1, (static_cast<float>(x) + .5f) / k_side, (static_cast<float>(y) + .5f) / k_side);
+            if (!seen || s.objects()[seen->object].name != "ball" || seen->point.z < k_ground + k_touching)
+                continue;
+            const auto at = static_cast<std::size_t>(y * k_side + x);
+            ++compared;
+            darker += standing->shade[at] > whole->shade[at];
+        }
+    EXPECT_GT(compared, 0);
+    EXPECT_EQ(darker, 0) << "at its foot, where the round surface is under the ground";
+}
+
 TEST(Draw, TheGridIsHalfAMetreToASquareOrAsAsked)
 {
     GlbBuilder b;

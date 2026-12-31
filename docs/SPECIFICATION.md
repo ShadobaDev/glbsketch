@@ -87,6 +87,8 @@ A sun, on or off, and the things of the scene that shine, as many as the program
 - **A thing shines from the middle of its box.** It does not stand in its own light, and is lit by it. Of a thing with versions, the one of the shot shines. One that is hidden shines all the
   same: a lamp in the way of the picture still lights the room. A thing of several flames shines from between them; for each to throw a shadow, each has to be a thing of its own.
 - **Each light throws its own shadow,** a sharp one. A place is as dark as the share of the lights that miss it, squared: missed by all, it is in full shadow; missed by one of two, a quarter as dark.
+- **On a round thing of few triangles the shadow ends in one line,** where the round surface its normals tell of turns from the light, not in steps along the triangles' sides. Where that
+  surface would be inside something else, as at the foot of a rock sunk in the ground, the triangle's own counts.
 - **Where no light reaches anything in the picture, there is no shadow** instead of shadow all over, and `Drawing::lit` says so.
 
 ## A picture

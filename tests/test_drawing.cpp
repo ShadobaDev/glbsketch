@@ -414,6 +414,24 @@ TEST(Draw, ASheetIsLitTheSameFromBehind)
     EXPECT_EQ(d->shade[52 * 100 + 48], 0);
 }
 
+TEST(Draw, WhereNormalsCancelOutTheTrianglesOwnCounts)
+{
+    GlbBuilder b; // a sheet before the camera: halfway across it, its corners' normals add up to nothing
+    const int  points = b.points({-1, -1, -4, 1, -1, -4, -1, 3, -4}), normals = b.points({0, 0, 1, 0, 0, -1, 0, 0, 1});
+    b.meshes += "{\"primitives\":[{\"attributes\":{\"POSITION\":" + std::to_string(points) + ",\"NORMAL\":" + std::to_string(normals) + "}}]},";
+    b.node("\"mesh\":0");
+    Shot shot;
+    shot.camera       = Camera{};
+    shot.light        = {true, 180, 10, {}}; // from behind the camera
+    constexpr int k_side = 61;               // odd: a ray goes right down the middle
+    DrawOptions   o      = small(k_side, k_side);
+    o.occlusion          = true;
+    const auto d         = draw(Scene::read(b.write()), shot, o);
+    EXPECT_TRUE(d->lit);
+    EXPECT_EQ(std::ranges::max(d->shade), 0);
+    EXPECT_EQ(std::ranges::max(d->occlusion), 0);
+}
+
 TEST(Draw, AThingThatShinesStandsNotInItsOwnLight)
 {
     GlbBuilder b;

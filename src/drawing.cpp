@@ -282,9 +282,10 @@ private:
         p.part            = t.part;
         p.distance        = hit.distance;
         p.at              = m_from + way * hit.distance;
-        p.normal          = unit(t.normals[0] * (1 - hit.u - hit.v) + t.normals[1] * hit.u + t.normals[2] * hit.v);
+        const Vec3 flat  = cross(t.corners[1] - t.corners[0], t.corners[2] - t.corners[0]);
+        const Vec3 round = t.normals[0] * (1 - hit.u - hit.v) + t.normals[1] * hit.u + t.normals[2] * hit.v;
+        p.normal         = unit(length(round) > 0 ? round : flat); // a broken file's may cancel out, and face no way
         // From which side it is seen, the triangle tells: near the rim of a round thing its normals already lean away.
-        const Vec3 flat = cross(t.corners[1] - t.corners[0], t.corners[2] - t.corners[0]);
         const float side = dot(flat, way) * dot(flat, p.normal) > 0 ? -1.f : 1.f;
         p.normal         = p.normal * side;
         // From the flat triangle, whole triangles would be dark where the round surface is lit, and the shadow's rim would go in steps.

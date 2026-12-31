@@ -27,7 +27,8 @@ namespace glbsketch {
 
 /// What a ray met.
 struct Point {
-    bool          met = false, flat = false, lit = true;
+    bool          met = false, flat = false;
+    std::uint8_t  shade = 0; //!< How dark it is there.
     std::uint32_t part = 0;
     float         distance = k_farAway;
     Vec3          normal, at;

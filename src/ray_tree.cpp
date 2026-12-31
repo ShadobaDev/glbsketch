@@ -284,12 +284,12 @@ bool RayTree::Seen::first(Vec3 from, Vec3 way, float far, Hit& hit) const noexce
     return found;
 }
 
-bool RayTree::Seen::blocked(Vec3 from, Vec3 way, float far) const noexcept
+bool RayTree::Seen::blocked(Vec3 from, Vec3 way, float far, std::uint32_t except) const noexcept
 {
     bool found = false;
     walk(from, way, far, [&](std::uint32_t i) {
         Hit hit;
-        if (meets(m_leaves[i], from, way, far, hit)) {
+        if (m_leaves[i].object != except && meets(m_leaves[i], from, way, far, hit)) {
             found = true;
             far   = -1;
         }

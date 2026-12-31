@@ -50,11 +50,14 @@ struct DrawOptions {
 struct Drawing {
     int                       width = 0, height = 0;
     std::vector<std::uint8_t> ink;   //!< The lines.
-    std::vector<std::uint8_t> shade; //!< The shadow.
+    std::vector<std::uint8_t> shade; //!< The shadow. None at all where nothing is lit: \see lit
     std::vector<std::uint8_t> grid;
     std::vector<std::uint8_t> seen;  //!< Whose surface is there.
     /// Whose line is there. One between two things is the nearer one's; where they only touch, as a foot and the floor, the subject's.
     std::vector<std::uint8_t> lined;
+    /// Whether any light reaches anything in the picture, when the shade is asked for. In a closed room with no light in it none does:
+    /// it would be dark all over, and is drawn without shadow instead.
+    bool lit = false;
 };
 
 /**

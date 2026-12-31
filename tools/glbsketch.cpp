@@ -45,7 +45,7 @@ Where from:
   --verticals                          walls stay upright however the camera looks
 What of it:
   --show NAME@VERSION   --hide NAME    each as often as needed
-  --sun YAW,HEIGHT  --no-sun  --no-lamp  --no-shade  --grid  --grid-every METRES (0.5)
+  --sun YAW,HEIGHT  --no-sun  --light NAME (a thing that shines, as often as needed)  --no-shade  --grid  --grid-every METRES (0.5)
 How:
   --size WxH (1600x900)  --fineness N (2)  --line PIXELS (1.5)  --threads N
 )";
@@ -55,7 +55,7 @@ class Options {
 public:
     Options(int count, char** words)
     {
-        static const std::vector<std::string_view> k_alone{"--verticals", "--no-sun", "--no-lamp", "--no-shade", "--grid"};
+        static const std::vector<std::string_view> k_alone{"--verticals", "--no-sun", "--no-shade", "--grid"};
         for (int i = 0; i < count; ++i) {
             const std::string name = words[i];
             if (std::ranges::find(k_alone, name) != k_alone.end())
@@ -232,8 +232,8 @@ int run(int count, char** words)
     camera.lens          = said.choice<Lens>("--lens", {{"straight", Lens::Straight}, {"panorama", Lens::Panorama}, {"fisheye", Lens::Fisheye}}, camera.lens);
     camera.keepVerticals = said.has("--verticals");
     said.numbers("--sun", ',', shot.light.sunYaw, shot.light.sunHeight);
-    shot.light.sun  = !said.has("--no-sun");
-    shot.light.lamp = !said.has("--no-lamp");
+    shot.light.sun     = !said.has("--no-sun");
+    shot.light.sources = said.all("--light");
     said.nothingLeft();
     for (const std::string& name : missingNames(scene, shot))
         std::cerr << "Not in the scene: " << name << '\n';

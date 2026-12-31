@@ -22,7 +22,6 @@
 #include <atomic>
 #include <cmath>
 #include <stdexcept>
-#include <string_view>
 #include <thread>
 
 namespace glbsketch {
@@ -41,23 +40,36 @@ constexpr float k_thickest = 24; //!< A line, in pixels.
 
 constexpr float k_offSurface = 0.003f; //!< Metres: a shadow is looked for from this much above a surface.
 constexpr float k_facing     = 0.05f;  //!< Light this slanting (a cosine) reaches nothing.
-constexpr float k_beforeLamp = 0.02f;  //!< Metres: the lamp's own shade does not stand in its light.
-constexpr float k_underLamp  = 0.04f, k_underCeiling = 0.4f;
+
+constexpr std::uint8_t k_dark = 255; //!< In full shadow.
 
 constexpr float k_gridShift = 1e-3f;  //!< So that a floor at exactly a line's height does not flicker between two.
 constexpr float k_gridAxis  = 0.5f;   //!< A surface has the lines of the axes it does not face.
 
-constexpr std::string_view k_lampName = "lamp";
+/// A thing that shines.
+struct Source {
+    Vec3          at;
+    std::uint32_t object = 0;
+};
 
-[[nodiscard]] Vec3 lampOf(const SceneData& scene, const Light& light)
+[[nodiscard]] std::vector<Source> sourcesOf(const SceneData& scene, const Shot& shot)
 {
-    if (light.lampAt)
-        return *light.lampAt;
-    for (const Object& o : scene.objects)
-        if (o.name == k_lampName)
-            return {(o.box.low.x + o.box.high.x) / 2, (o.box.low.y + o.box.high.y) / 2, o.box.low.z - k_underLamp};
-    const Box& b = scene.box;
-    return {(b.low.x + b.high.x) / 2, (b.low.y + b.high.y) / 2, b.high.z - k_underCeiling};
+    const auto          shown = versionsOf(scene, shot);
+    std::vector<Source> out;
+    for (const std::string& name : shot.light.sources)
+        if (const auto it = shown.find(name); it != shown.end()) {
+            const Box& b = scene.objects[it->second].box;
+            out.push_back({(b.low + b.high) * 0.5f, static_cast<std::uint32_t>(it->second)});
+        }
+    return out;
+}
+
+/// How dark a place is that \p missed of \p all lights do not reach. The first ones count less: what a lamp lights in a room
+/// is not half dark for want of the sun.
+[[nodiscard]] std::uint8_t darkness(std::size_t missed, std::size_t all)
+{
+    const float share = static_cast<float>(missed) / static_cast<float>(all);
+    return static_cast<std::uint8_t>(std::lround(share * share * k_dark));
 }
 
 /// Threads that share out rows among themselves, one at a time: some rows take much longer than others.
@@ -94,7 +106,7 @@ public:
     Painter(const SceneData& scene, const Shot& shot, const DrawOptions& options)
         : m_scene(scene), m_options(options), m_light(shot.light), m_from(shot.camera.at),
           m_rays(shot.camera, static_cast<float>(options.width) / static_cast<float>(options.height)), m_seen(scene.tree, drawnMask(scene, shot)),
-          m_lamp(lampOf(scene, shot.light)), m_columns(options.width * options.fineness), m_rows(options.height * options.fineness),
+          m_sources(sourcesOf(scene, shot)), m_columns(options.width * options.fineness), m_rows(options.height * options.fineness),
           m_line(std::max(1, static_cast<int>(std::lround(options.line * static_cast<float>(options.fineness))))),
           m_lines(m_columns, m_rows, m_line, options.fineness, m_rays.spread(1 / static_cast<float>(m_columns)))
     {
@@ -121,6 +133,9 @@ public:
         for (int first = 0; first < m_options.height; first += rows)
             if (!band(crew, first, std::min(m_options.height, first + rows), out))
                 return false;
+        out.lit = m_lit;
+        if (!m_lit)
+            std::ranges::fill(out.shade, std::uint8_t{0});
         return true;
     }
 
@@ -186,7 +201,7 @@ private:
                     inked += most(m_ink, X, Y);
                     if (m_options.grid)
                         gridded += most(m_grid, X, Y);
-                    dark += m_points[place(X, Y)].lit ? 0 : k_outline;
+                    dark += m_points[place(X, Y)].shade;
                 }
             const auto pixel = static_cast<std::size_t>(y) * static_cast<std::size_t>(m_options.width) + static_cast<std::size_t>(x);
             const auto part  = [&](int sum) { return static_cast<std::uint8_t>(std::lround(static_cast<float>(sum) / all)); };
@@ -215,7 +230,7 @@ private:
                 }
     }
 
-    [[nodiscard]] Point look(int x, int y) const
+    [[nodiscard]] Point look(int x, int y)
     {
         const Vec3 way = m_rays(2 * (static_cast<float>(x) + 0.5f) / static_cast<float>(m_columns) - 1,
                                 1 - 2 * (static_cast<float>(y) + 0.5f) / static_cast<float>(m_rows));
@@ -235,20 +250,27 @@ private:
         if (dot(flat, way) * dot(flat, p.normal) > 0)
             p.normal = p.normal * -1;
         if (m_options.shade)
-            p.lit = lit(p);
+            p.shade = shadeAt(p, t.object);
         return p;
     }
 
-    [[nodiscard]] bool lit(const Point& p) const
+    /// How dark it is at \p p, on \p object.
+    [[nodiscard]] std::uint8_t shadeAt(const Point& p, std::uint32_t object)
     {
-        const Vec3 from = p.at + p.normal * k_offSurface;
-        if (m_light.sun && dot(p.normal, m_sun) > k_facing && !m_seen.blocked(from, m_sun, k_farAway))
-            return true;
-        if (!m_light.lamp)
-            return false;
-        const Vec3  to  = m_lamp - from;
-        const float far = length(to);
-        return dot(p.normal, to) > k_facing * far && !m_seen.blocked(from, to * (1 / far), far - k_beforeLamp);
+        const Vec3        from = p.at + p.normal * k_offSurface;
+        const std::size_t all  = m_sources.size() + (m_light.sun ? 1 : 0);
+        std::size_t       lit  = m_light.sun && dot(p.normal, m_sun) > k_facing && !m_seen.blocked(from, m_sun, k_farAway) ? 1 : 0;
+        for (const Source& s : m_sources) {
+            const Vec3  to  = s.at - from;
+            const float far = length(to);
+            if (s.object == object || (dot(p.normal, to) > k_facing * far && !m_seen.blocked(from, to * (1 / far), far, s.object)))
+                ++lit;
+        }
+        if (lit == 0)
+            return k_dark;
+        if (!m_lit.load(std::memory_order_relaxed)) // written once, or the threads would wait for one another
+            m_lit.store(true, std::memory_order_relaxed);
+        return darkness(all - lit, all);
     }
 
     [[nodiscard]] bool onGrid(const Point& a, const Point& b)
@@ -266,12 +288,13 @@ private:
     const Vec3                      m_from;
     const Rays                      m_rays;
     const RayTree::Seen             m_seen;
-    const Vec3                      m_lamp;
+    const std::vector<Source>       m_sources;
     const int                       m_columns, m_rows; //!< Of rays.
     const int                       m_line;            //!< In rays.
     LineFinder                      m_lines;
     Vec3                            m_sun;
     std::vector<std::uint8_t>       m_subjects; //!< For each part, the number of the subject it is of; empty when none are asked for.
+    std::atomic<bool>               m_lit = false; //!< Something seen is.
     // Of the band being drawn, for each ray:
     int                       m_top = 0; //!< The band's first row of rays.
     std::vector<Point>        m_points;

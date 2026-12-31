@@ -3,6 +3,14 @@
 Changes between releases, for users of glbsketch. Versioning follows the pre-1.0 rules in
 [TODO.md](TODO.md): breaking changes bump the MINOR, additions and fixes the PATCH.
 
+## [0.2.0]
+
+### Changed
+
+- **Breaking: light comes from the sun and from the things named as shining** (`Light::sources`), as many as wanted, each throwing its own shadow. `Light::lamp` and `Light::lampAt` are gone:
+  name the lamp's object instead. A light no longer hangs under the ceiling, nor under an object for being named `lamp`.
+- **Where no light reaches, nothing is in shadow,** and `Drawing::lit` says so. It was dark all over.
+
 ## [0.1.3] — 2026-12-31
 
 ### Added

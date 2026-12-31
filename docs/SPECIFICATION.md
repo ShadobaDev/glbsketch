@@ -82,8 +82,12 @@ the picture's longer side, so a tall picture is not a narrow one.
 
 ### The light
 
-A sun and a lamp, each on or off. A place neither reaches is in shadow; there are no half shadows. The lamp hangs where the shot says, or under the
-object named `lamp`, or under the middle of the ceiling.
+A sun, on or off, and the things of the scene that shine, as many as the program names (`Light::sources`). No light comes from where nothing is.
+
+- **A thing shines from the middle of its box.** It does not stand in its own light, and is lit by it. Of a thing with versions, the one of the shot shines. One that is hidden shines all the
+  same: a lamp in the way of the picture still lights the room. A thing of several flames shines from between them; for each to throw a shadow, each has to be a thing of its own.
+- **Each light throws its own shadow,** a sharp one. A place is as dark as the share of the lights that miss it, squared: missed by all, it is in full shadow; missed by one of two, a quarter as dark.
+- **Where no light reaches anything in the picture, there is no shadow** instead of shadow all over, and `Drawing::lit` says so.
 
 ## A picture
 

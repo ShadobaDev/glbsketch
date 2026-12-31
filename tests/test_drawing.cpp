@@ -183,9 +183,10 @@ TEST(Shot, OneVersionOfEachThingIsShownUnlessHidden)
     EXPECT_TRUE(has(now, "door@shut") && !has(now, "door@open") && has(now, "Mara@stands") && has(now, "table"));
     shot.versions = {{"door", "open"}, {"door", "ajar"}, {"ghost", "seen"}, {"Mara", "waves"}};
     shot.hidden   = {"Mara", "table", "nobody"};
+    shot.light.sources = {"table", "candle"};
     now           = drawn(s, shot);
     EXPECT_TRUE(!has(now, "door@shut") && has(now, "door@open") && !has(now, "Mara@waves") && !has(now, "table") && has(now, "floor"));
-    EXPECT_EQ(missingNames(s, shot), (std::vector<std::string>{"door@ajar", "ghost@seen", "nobody"}));
+    EXPECT_EQ(missingNames(s, shot), (std::vector<std::string>{"door@ajar", "ghost@seen", "nobody", "candle"}));
 }
 
 TEST(Shot, WhatTheCameraStandsInIsNotDrawn)
@@ -342,15 +343,19 @@ TEST(Draw, OfTwoLinesSideBySideTheWeakerGoes)
     EXPECT_NEAR(thick[2], 899, 2) << "where it leaves the wall";
 }
 
-TEST(Draw, ShadowLiesWhereNoLightReaches)
+TEST(Draw, TheMoreLightsMissAPlaceTheDarkerItIs)
 {
     GlbBuilder b;
     b.box("floor", {-10, -10, -1}, {10, 10, 0});
     b.box("roof", {-1, 4, 2}, {1, 6, 2.1f});
+    b.box("bulb@low", {-.1f, 4.9f, 1.4f}, {.1f, 5.1f, 1.6f});
+    b.box("bulb@away", {-.1f, 4.9f, -8}, {.1f, 5.1f, -7});
+    b.box("star", {-.1f, 4.9f, 8}, {.1f, 5.1f, 9});
     const Scene s = Scene::read(b.write());
     Shot        shot;
     shot.camera = aimed(Camera{{0, -2, 1.5f}}, {0, 5, 0});
-    shot.light  = {true, 0, 90, false, std::nullopt}; // the sun right above
+    shot.light  = {true, 0, 90, {}}; // the sun right above
+    shot.hidden = {"bulb", "star"};
     const auto shadeAt = [&](Vec3 p) {
         constexpr int k_side  = 100;
         float         nearest = .2f; // metres: about what a pixel holds there
@@ -369,13 +374,31 @@ TEST(Draw, ShadowLiesWhereNoLightReaches)
     };
     EXPECT_EQ(shadeAt({0, 5, 0}), 255) << "under the roof";
     EXPECT_EQ(shadeAt({1.5f, 5, 0}), 0);
-    shot.light.lamp   = true;
-    shot.light.lampAt = Vec3{0, 5, 1.5f};
-    EXPECT_EQ(shadeAt({0, 5, 0}), 0) << "a lamp hangs there";
-    shot.light.sun = false;
-    EXPECT_EQ(shadeAt({0, 5, 0}), 0);
-    shot.light.lamp = false;
-    EXPECT_EQ(shadeAt({1.5f, 5, 0}), 255) << "no light at all";
+    constexpr int k_oneOfTwo = 64, k_oneOfThree = 28, k_twoOfThree = 113; // of 255, the share squared
+    shot.light.sources = {"bulb", "nobody"};
+    EXPECT_EQ(shadeAt({0, 5, 0}), k_oneOfTwo) << "the bulb shines there, hidden as it is, and the sun does not";
+    EXPECT_EQ(shadeAt({1.5f, 5, 0}), 0) << "both do";
+    shot.light.sources = {"bulb", "star"};
+    EXPECT_EQ(shadeAt({0, 5, 0}), k_twoOfThree) << "the star is over the roof";
+    shot.versions = {{"bulb", "away"}};
+    EXPECT_EQ(shadeAt({0, 5, 0}), 255) << "it shines from where its version is: under the floor";
+    EXPECT_EQ(shadeAt({1.5f, 5, 0}), k_oneOfThree);
+}
+
+TEST(Draw, WhereNoLightReachesThereIsNoShadow)
+{
+    const Scene s = room();
+    Shot        shot;
+    shot.camera     = Camera{{0, -2, 1.5f}};
+    shot.light.sun  = false;
+    const auto dark = draw(s, shot, small(60, 40));
+    EXPECT_FALSE(dark->lit);
+    EXPECT_EQ(std::ranges::max(dark->shade), 0);
+    EXPECT_GT(std::ranges::max(dark->ink), 0);
+    shot.light.sources = {"table"};
+    const auto lit     = draw(s, shot, small(60, 40));
+    EXPECT_TRUE(lit->lit);
+    EXPECT_EQ(std::ranges::max(lit->shade), 255);
 }
 
 TEST(Draw, ASheetIsLitTheSameFromBehind)
@@ -384,30 +407,29 @@ TEST(Draw, ASheetIsLitTheSameFromBehind)
     const int  points = b.points({-1, -1, -4, -1, 1, -4, 1, 1, -4}), normals = b.points({0, 0, -1, 0, 0, -1, 0, 0, -1});
     b.meshes += "{\"primitives\":[{\"attributes\":{\"POSITION\":" + std::to_string(points) + ",\"NORMAL\":" + std::to_string(normals) + "}}]},";
     b.node("\"mesh\":0");
+    b.box("lamp", {-.1f, -.1f, -.1f}, {.1f, .1f, .1f}); // the camera is in it
     Shot shot;
-    shot.light = {false, 0, 0, true, Vec3{0, 0, 0}};
+    shot.light   = {false, 0, 0, {"lamp"}};
     const auto d = draw(Scene::read(b.write()), shot, small(100, 100));
     EXPECT_EQ(d->shade[52 * 100 + 48], 0);
 }
 
-TEST(Draw, TheLampHangsUnderTheObjectOfThatName)
+TEST(Draw, AThingThatShinesStandsNotInItsOwnLight)
 {
-    const auto lit = [](bool lamp) {
-        GlbBuilder b;
-        b.box("floor", {-3, -3, -1}, {3, 3, 0});
-        b.box("ceiling", {-3, -3, 3}, {3, 3, 4});
-        b.box("screen", {-3, .4f, 0}, {3, .5f, 3}); // between the middle and the lamp
-        if (lamp)
-            b.box("lamp", {1, 2, 2}, {1.2f, 2.2f, 2.2f});
-        const Scene s = Scene::read(b.write());
-        Shot        shot;
-        shot.camera    = aimed(Camera{{0, 1, 2}}, {0, 2, 0});
-        shot.light.sun = false;
-        const auto d   = draw(s, shot, small(50, 50));
-        return d->shade[25 * 50 + 25] == 0;
-    };
-    EXPECT_TRUE(lit(true));
-    EXPECT_FALSE(lit(false)) << "it is in the middle, behind the screen";
+    GlbBuilder b;
+    b.box("floor", {-3, -3, -1}, {3, 3, 0});
+    b.box("lamp", {-.2f, 1.8f, 1}, {.2f, 2.2f, 1.4f}); // its middle is shut in on all sides
+    const Scene s = Scene::read(b.write());
+    Shot        shot;
+    shot.camera  = aimed(Camera{{0, -1, 1.6f}}, {0, 2, .6f});
+    shot.light   = {false, 0, 0, {"lamp"}};
+    const auto d = draw(s, shot, small(60, 60));
+    EXPECT_TRUE(d->lit);
+    const auto at = [&](float x, float y) { return d->shade[static_cast<std::size_t>(y * 60) * 60 + static_cast<std::size_t>(x * 60)]; };
+    ASSERT_EQ(s.objects()[seenAt(s, shot, 1, .5f, .4f)->object].name, "lamp");
+    EXPECT_EQ(at(.5f, .4f), 0) << "its own side";
+    ASSERT_EQ(s.objects()[seenAt(s, shot, 1, .5f, .7f)->object].name, "floor");
+    EXPECT_EQ(at(.5f, .7f), 0) << "the floor before it";
 }
 
 TEST(Draw, TheGridIsHalfAMetreToASquareOrAsAsked)

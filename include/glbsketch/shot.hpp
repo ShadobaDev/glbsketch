@@ -16,20 +16,23 @@
 #include <glbsketch/camera.hpp>
 #include <glbsketch/scene.hpp>
 
-#include <optional>
 #include <string>
 #include <vector>
 
 namespace glbsketch {
 
-/// What throws the shadow: what neither the sun nor the lamp reaches is in it.
+/**
+ * \brief What throws the shadow: the more of the lights miss a place, the darker it is.
+ *
+ * With one light, what it misses is in full shadow. With two, what one of them misses is a quarter as dark: the share of them, squared.
+ */
 struct Light {
     bool  sun       = true;
     float sunYaw    = -15; //!< Where the sun stands, in degrees as Camera::yaw,
     float sunHeight = 38;  //!< and how high above level.
-    bool  lamp      = true;
-    /// Where the lamp hangs. Not said: under the object named `lamp`, or with none, under the middle of the ceiling.
-    std::optional<Vec3> lampAt = std::nullopt;
+    /// The things that shine, by name, each from the middle of its box. One does not stand in its own light and is lit by it.
+    /// One that is hidden shines all the same: left out here, it does not.
+    std::vector<std::string> sources = {};
 };
 
 /**
@@ -57,7 +60,7 @@ struct Shot {
  */
 [[nodiscard]] std::vector<std::size_t> drawnObjects(const Scene& scene, const Shot& shot);
 
-/// The things and versions \p shot names that \p scene does not have, as `door@ajar`. They are passed over.
+/// The things and versions \p shot names, those that shine too, that \p scene does not have, as `door@ajar`. They are passed over.
 [[nodiscard]] std::vector<std::string> missingNames(const Scene& scene, const Shot& shot);
 
 /// Where to begin from.

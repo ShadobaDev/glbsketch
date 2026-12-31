@@ -17,7 +17,14 @@
 
 #include <glbsketch/shot.hpp>
 
+#include <cstddef>
+#include <map>
+#include <string_view>
+
 namespace glbsketch {
+
+/// Of each thing, hidden or not, the object that is its version in \p shot. The names are the scene's.
+[[nodiscard]] std::map<std::string_view, std::size_t> versionsOf(const SceneData& scene, const Shot& shot);
 
 /// For each object, whether \p shot draws it. \see drawnObjects()
 [[nodiscard]] Mask drawnMask(const SceneData& scene, const Shot& shot);

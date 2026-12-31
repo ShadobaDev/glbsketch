@@ -16,8 +16,6 @@
 
 #include <algorithm>
 #include <array>
-#include <map>
-#include <string_view>
 
 namespace glbsketch {
 
@@ -60,19 +58,25 @@ void dropAround(const SceneData& scene, Vec3 p, Mask& mask)
             mask[part.object] = 0;
 }
 
-Mask drawnMask(const SceneData& scene, const Shot& shot)
+std::map<std::string_view, std::size_t> versionsOf(const SceneData& scene, const Shot& shot)
 {
     const auto&                             objects = scene.objects;
-    std::map<std::string_view, std::size_t> shown; // of each thing, the version
+    std::map<std::string_view, std::size_t> shown;
     for (std::size_t i = 0; i < objects.size(); ++i)
         shown.try_emplace(objects[i].name, i);
     for (const Shot::Version& v : shot.versions)
         for (std::size_t i = 0; i < objects.size(); ++i)
             if (objects[i].name == v.name && objects[i].version == v.version)
                 shown[objects[i].name] = i;
+    return shown;
+}
+
+Mask drawnMask(const SceneData& scene, const Shot& shot)
+{
+    auto shown = versionsOf(scene, shot);
     for (const std::string& name : shot.hidden)
         shown.erase(name);
-    Mask mask(objects.size(), 0);
+    Mask mask(scene.objects.size(), 0);
     for (const auto& [name, i] : shown)
         mask[i] = 1;
     dropAround(scene, shot.camera.at, mask);
@@ -96,9 +100,10 @@ std::vector<std::string> missingNames(const Scene& scene, const Shot& shot)
     for (const Shot::Version& v : shot.versions)
         if (!has([&](const Object& o) { return o.name == v.name && o.version == v.version; }))
             out.push_back(v.version.empty() ? v.name : v.name + "@" + v.version);
-    for (const std::string& name : shot.hidden)
-        if (!has([&](const Object& o) { return o.name == name; }))
-            out.push_back(name);
+    for (const auto* names : {&shot.hidden, &shot.light.sources})
+        for (const std::string& name : *names)
+            if (!has([&](const Object& o) { return o.name == name; }))
+                out.push_back(name);
     return out;
 }
 

@@ -45,7 +45,8 @@ Where from:
   --verticals                          walls stay upright however the camera looks
 What of it:
   --show NAME@VERSION   --hide NAME    each as often as needed
-  --sun YAW,HEIGHT  --no-sun  --no-lamp  --no-shade  --grid  --grid-every METRES (0.5)
+  --sun YAW,HEIGHT  --no-sun  --light NAME (a thing that shines, as often as needed)  --no-shade  --occlusion PERCENT (0)
+  --grid  --grid-every METRES (0.5)
 How:
   --size WxH (1600x900)  --fineness N (2)  --line PIXELS (1.5)  --threads N
 )";
@@ -55,7 +56,7 @@ class Options {
 public:
     Options(int count, char** words)
     {
-        static const std::vector<std::string_view> k_alone{"--verticals", "--no-sun", "--no-lamp", "--no-shade", "--grid"};
+        static const std::vector<std::string_view> k_alone{"--verticals", "--no-sun", "--no-shade", "--grid"};
         for (int i = 0; i < count; ++i) {
             const std::string name = words[i];
             if (std::ranges::find(k_alone, name) != k_alone.end())
@@ -160,10 +161,10 @@ private:
     }
 };
 
-std::string coloured(const Drawing& d)
+std::string coloured(const Drawing& d, float occlusion)
 {
     using Colour = std::array<float, 3>;
-    constexpr Colour k_paper{255, 255, 255}, k_shade{208, 209, 222}, k_grid{90, 165, 240}, k_ink{25, 27, 40};
+    constexpr Colour k_paper{255, 255, 255}, k_shade{208, 209, 222}, k_shut{88, 91, 124}, k_grid{90, 165, 240}, k_ink{25, 27, 40};
     constexpr float  k_most = 255, k_gridStrength = 0.45f, k_inkStrength = 0.82f;
     std::string      out(d.ink.size() * 3, 0);
     for (std::size_t i = 0; i < d.ink.size(); ++i)
@@ -174,6 +175,7 @@ std::string coloured(const Drawing& d)
                     v += (colour - v) * static_cast<float>(part[i]) / k_most * strength;
             };
             over(d.shade, k_shade[c], 1);
+            over(d.occlusion, k_shut[c], occlusion);
             over(d.grid, k_grid[c], k_gridStrength);
             over(d.ink, k_ink[c], k_inkStrength);
             out[i * 3 + c] = static_cast<char>(static_cast<std::uint8_t>(v));
@@ -211,6 +213,10 @@ int run(int count, char** words)
     said.numbers("--threads", ',', how.threads);
     how.shade = !said.has("--no-shade");
     how.grid  = said.has("--grid");
+    constexpr float k_most    = 100;
+    float           occlusion = 0;
+    said.numbers("--occlusion", ',', occlusion);
+    how.occlusion = occlusion > 0;
     said.numbers("--grid-every", ',', how.gridEvery);
 
     Shot shot;
@@ -232,8 +238,8 @@ int run(int count, char** words)
     camera.lens          = said.choice<Lens>("--lens", {{"straight", Lens::Straight}, {"panorama", Lens::Panorama}, {"fisheye", Lens::Fisheye}}, camera.lens);
     camera.keepVerticals = said.has("--verticals");
     said.numbers("--sun", ',', shot.light.sunYaw, shot.light.sunHeight);
-    shot.light.sun  = !said.has("--no-sun");
-    shot.light.lamp = !said.has("--no-lamp");
+    shot.light.sun     = !said.has("--no-sun");
+    shot.light.sources = said.all("--light");
     said.nothingLeft();
     for (const std::string& name : missingNames(scene, shot))
         std::cerr << "Not in the scene: " << name << '\n';
@@ -242,7 +248,7 @@ int run(int count, char** words)
     const Drawing drawn = *draw(scene, shot, how);
     const auto    took  = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begun).count();
     std::ofstream out(std::filesystem::path(words[2]), std::ios::binary);
-    out << Png::of(drawn.width, drawn.height, coloured(drawn));
+    out << Png::of(drawn.width, drawn.height, coloured(drawn, occlusion / k_most));
     if (!out.flush())
         throw std::runtime_error(std::string("cannot write ") + words[2]);
     std::cout << words[2] << ": " << took << " ms, from " << camera.at.x << ',' << camera.at.y << ',' << camera.at.z << " yaw " << camera.yaw

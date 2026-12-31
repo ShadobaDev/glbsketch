@@ -82,18 +82,27 @@ the picture's longer side, so a tall picture is not a narrow one.
 
 ### The light
 
-A sun and a lamp, each on or off. A place neither reaches is in shadow; there are no half shadows. The lamp hangs where the shot says, or under the
-object named `lamp`, or under the middle of the ceiling.
+A sun, on or off, and the things of the scene that shine, as many as the program names (`Light::sources`). No light comes from where nothing is.
+
+- **A thing shines from the middle of its box.** It does not stand in its own light, and is lit by it. Of a thing with versions, the one of the shot shines. One that is hidden shines all the
+  same: a lamp in the way of the picture still lights the room. A thing of several flames shines from between them; for each to throw a shadow, each has to be a thing of its own.
+- **Each light throws its own shadow,** a sharp one. A place is as dark as the share of the lights that miss it, squared: missed by all, it is in full shadow; missed by one of two, a quarter as dark.
+- **On a round thing of few triangles the shadow ends in one line,** where the round surface its normals tell of turns from the light, not in steps along the triangles' sides. Where that
+  surface would be inside something else, as at the foot of a rock sunk in the ground, the triangle's own counts.
+- **Where no light reaches anything in the picture, there is no shadow** instead of shadow all over, and `Drawing::lit` says so.
 
 ## A picture
 
-`draw()` gives, for each pixel, how much **ink**, **shade** and **grid** is on it, 0 to 255, each apart: the program colours them, and
+`draw()` gives, for each pixel, how much **ink**, **shade**, **occlusion** and **grid** is on it, 0 to 255, each apart: the program colours them, and
 can leave one out without drawing again. Where nothing is seen, there is nothing of any.
 
 - **Ink:** a line where one thing stands before another, where two pieces of a mesh meet, and, paler, along an edge within one. Two flat faces in one plane
   are one wall, whatever pieces it is made of: no line parts them. An edge that ends in another surface, and a thing that is there twice, leave no specks.
 - **Two lines that would run together are one:** where what is between them is no wider than twice a line and long, the weaker goes. A skirting board has its edge close by
   and is one line farther off. An outline, where something stands before what is behind it, always stays, and so do both sides of a thin thing.
+- **Occlusion,** when asked for, is how much of what is round a place is shut off by something within a metre: none in the open, half where a floor meets a wall, more in a tight corner. The lights
+  have no part in it: it gives depth to a room no light reaches. How strongly it is shown is the program's, and takes no drawing again. It is even on a bare wall, with no streaks. A picture
+  takes some two to four times as long with it, so it is not for while the camera moves.
 - **Grid:** on flat surfaces, half a metre to a square unless `gridEvery` says otherwise.
 - **Subjects:** things named in `DrawOptions::subjects` are told from the rest. For each pixel, `seen` says which of them has its surface there and `lined` which has the line,
   so that a program can colour, fill or cut them out. A line between two things is the nearer one's; where they touch, a foot and the floor, it is the subject's: the floor drawn without

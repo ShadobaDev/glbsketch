@@ -32,6 +32,9 @@ struct Hit {
 /// A ray looks no farther than this, in metres.
 inline constexpr float k_farAway = 1e9f;
 
+/// The number of no object.
+inline constexpr std::uint32_t k_noObject = 0xFFFFFFFF;
+
 /// Which objects a ray sees: a byte for each, not zero for yes.
 using Mask = std::vector<std::uint8_t>;
 
@@ -81,8 +84,8 @@ public:
 
     /// The first triangle met from \p from along \p way (one long), nearer than \p far. \return Whether there is one.
     [[nodiscard]] bool first(Vec3 from, Vec3 way, float far, Hit& hit) const noexcept;
-    /// Whether anything stands in the way.
-    [[nodiscard]] bool blocked(Vec3 from, Vec3 way, float far) const noexcept;
+    /// Whether anything stands in the way, but for the object \p except.
+    [[nodiscard]] bool blocked(Vec3 from, Vec3 way, float far, std::uint32_t except = k_noObject) const noexcept;
 
 private:
     [[nodiscard]] static bool meets(const Leaf& leaf, Vec3 from, Vec3 way, float far, Hit& hit) noexcept;

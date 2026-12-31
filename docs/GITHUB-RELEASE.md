@@ -7,7 +7,7 @@ once pushed.
 Pushing the tag starts the [`Release`](../.github/workflows/release.yml) workflow:
 
 1. a check that the tagged commit is on `main` and that [`CI`](../.github/workflows/ci.yml) passed on it. CI runs on every push
-   to `main`, so the release does not test it again. A tag pushed before that run ends fails here; re-run the job once CI is green;
+   to `main`, so the release does not test it again: it waits for that run to end, and fails if the run does;
 2. a check that the tag equals the `VERSION` in `CMakeLists.txt` and that `docs/CHANGELOG.md` has a section for it;
 3. a GitHub Release whose notes are that section.
 
@@ -15,7 +15,7 @@ Pushing the tag starts the [`Release`](../.github/workflows/release.yml) workflo
 
 - `VERSION` in `CMakeLists.txt` is the one you are releasing; nothing else holds it but the example in `README.md`.
 - `docs/CHANGELOG.md` has `## [X.Y.Z] — YYYY-MM-DD` with what a user notices.
-- Everything is on `main`, and CI is green there.
+- Everything is on `main`. CI may still be running there: the release waits for it.
 
 ## 1. Dry run (recommended)
 

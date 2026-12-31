@@ -19,10 +19,10 @@
 #include "vector_math.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <stdexcept>
-#include <string_view>
 #include <thread>
 
 namespace glbsketch {
@@ -40,24 +40,69 @@ constexpr std::size_t k_bandRays = 4'000'000;
 constexpr float k_thickest = 24; //!< A line, in pixels.
 
 constexpr float k_offSurface = 0.003f; //!< Metres: a shadow is looked for from this much above a surface.
+constexpr float k_upright    = 0.9f;   //!< A surface that faces this much up or down has no level side to measure from.
 constexpr float k_facing     = 0.05f;  //!< Light this slanting (a cosine) reaches nothing.
-constexpr float k_beforeLamp = 0.02f;  //!< Metres: the lamp's own shade does not stand in its light.
-constexpr float k_underLamp  = 0.04f, k_underCeiling = 0.4f;
+
+/// Occlusion is looked for around a place in so many ways, and each ray looks a few of them. A block of rays so wide and tall looks
+/// all, and each ray is given what the block round it found: one alone would leave streaks on a bare wall. LineFinder::reach() is longer than
+/// half a block, so a band has the rays for it.
+constexpr int   k_block = 8, k_waysOfRay = 8, k_ways = k_block * k_block * k_waysOfRay;
+constexpr float k_shutIn = 1; //!< Metres: what is farther off shuts nothing in.
+/// Rays of a block that met surfaces turned from one another more than this (a cosine), or farther apart than this (metres), do not share.
+constexpr float k_shareTurn = 0.9f, k_shareStep = 0.02f;
+
+constexpr std::uint8_t k_dark = 255; //!< In full shadow.
 
 constexpr float k_gridShift = 1e-3f;  //!< So that a floor at exactly a line's height does not flicker between two.
 constexpr float k_gridAxis  = 0.5f;   //!< A surface has the lines of the axes it does not face.
 
-constexpr std::string_view k_lampName = "lamp";
+/// A thing that shines.
+struct Source {
+    Vec3          at;
+    std::uint32_t object = 0;
+};
 
-[[nodiscard]] Vec3 lampOf(const SceneData& scene, const Light& light)
+[[nodiscard]] std::vector<Source> sourcesOf(const SceneData& scene, const Shot& shot)
 {
-    if (light.lampAt)
-        return *light.lampAt;
-    for (const Object& o : scene.objects)
-        if (o.name == k_lampName)
-            return {(o.box.low.x + o.box.high.x) / 2, (o.box.low.y + o.box.high.y) / 2, o.box.low.z - k_underLamp};
-    const Box& b = scene.box;
-    return {(b.low.x + b.high.x) / 2, (b.low.y + b.high.y) / 2, b.high.z - k_underCeiling};
+    const auto          shown = versionsOf(scene, shot);
+    std::vector<Source> out;
+    for (const std::string& name : shot.light.sources)
+        if (const auto it = shown.find(name); it != shown.end()) {
+            const Box& b = scene.objects[it->second].box;
+            out.push_back({(b.low + b.high) * 0.5f, static_cast<std::uint32_t>(it->second)});
+        }
+    return out;
+}
+
+/// How dark a place is that \p missed of \p all lights do not reach. The first ones count less: what a lamp lights in a room
+/// is not half dark for want of the sun.
+[[nodiscard]] std::uint8_t darkness(std::size_t missed, std::size_t all)
+{
+    const float share = static_cast<float>(missed) / static_cast<float>(all);
+    return static_cast<std::uint8_t>(std::lround(share * share * k_dark));
+}
+
+/// How far \p at, on \p t, is under the round surface the triangle stands for: up to the planes its corners' normals say, each as
+/// much as the place is that corner's. \p side: 1, or -1 where the triangle is seen from behind.
+[[nodiscard]] Vec3 upToRound(const Triangle& t, const Hit& hit, Vec3 at, float side)
+{
+    const std::array<float, 3> shares{1 - hit.u - hit.v, hit.u, hit.v};
+    Vec3                       up;
+    for (std::size_t i = 0; i < shares.size(); ++i)
+        up = up + t.normals[i] * (shares[i] * side * std::max(0.f, side * dot(t.corners[i] - at, t.normals[i])));
+    return up;
+}
+
+/// Ways out of a surface that faces along z, thicker where they leave it straight, as light from all round counts there.
+[[nodiscard]] std::array<Vec3, k_ways> waysOut()
+{
+    constexpr float         k_golden = 2.3999632f; // radians: each is turned so much from the last, and none lies over another
+    std::array<Vec3, k_ways> out;
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        const float share = (static_cast<float>(i) + 0.5f) / static_cast<float>(k_ways), turn = k_golden * static_cast<float>(i);
+        out[i] = {std::sqrt(share) * std::cos(turn), std::sqrt(share) * std::sin(turn), std::sqrt(1 - share)};
+    }
+    return out;
 }
 
 /// Threads that share out rows among themselves, one at a time: some rows take much longer than others.
@@ -94,7 +139,7 @@ public:
     Painter(const SceneData& scene, const Shot& shot, const DrawOptions& options)
         : m_scene(scene), m_options(options), m_light(shot.light), m_from(shot.camera.at),
           m_rays(shot.camera, static_cast<float>(options.width) / static_cast<float>(options.height)), m_seen(scene.tree, drawnMask(scene, shot)),
-          m_lamp(lampOf(scene, shot.light)), m_columns(options.width * options.fineness), m_rows(options.height * options.fineness),
+          m_sources(sourcesOf(scene, shot)), m_columns(options.width * options.fineness), m_rows(options.height * options.fineness),
           m_line(std::max(1, static_cast<int>(std::lround(options.line * static_cast<float>(options.fineness))))),
           m_lines(m_columns, m_rows, m_line, options.fineness, m_rays.spread(1 / static_cast<float>(m_columns)))
     {
@@ -121,6 +166,9 @@ public:
         for (int first = 0; first < m_options.height; first += rows)
             if (!band(crew, first, std::min(m_options.height, first + rows), out))
                 return false;
+        out.lit = m_lit;
+        if (!m_lit)
+            std::ranges::fill(out.shade, std::uint8_t{0});
         return true;
     }
 
@@ -180,19 +228,24 @@ private:
             return static_cast<int>(found);
         };
         for (int x = 0; x < m_options.width; ++x) {
-            int inked = 0, dark = 0, gridded = 0;
+            int   inked = 0, dark = 0, gridded = 0;
+            float shut = 0;
             for (int Y = y * fine; Y < (y + 1) * fine; ++Y)
                 for (int X = x * fine; X < (x + 1) * fine; ++X) {
                     inked += most(m_ink, X, Y);
                     if (m_options.grid)
                         gridded += most(m_grid, X, Y);
-                    dark += m_points[place(X, Y)].lit ? 0 : k_outline;
+                    dark += m_points[place(X, Y)].shade;
+                    if (m_options.occlusion)
+                        shut += shutIn(X, Y);
                 }
             const auto pixel = static_cast<std::size_t>(y) * static_cast<std::size_t>(m_options.width) + static_cast<std::size_t>(x);
             const auto part  = [&](int sum) { return static_cast<std::uint8_t>(std::lround(static_cast<float>(sum) / all)); };
             out.ink[pixel]   = part(inked);
             if (m_options.shade)
                 out.shade[pixel] = part(dark);
+            if (m_options.occlusion)
+                out.occlusion[pixel] = static_cast<std::uint8_t>(std::lround(shut / all * k_dark));
             if (m_options.grid)
                 out.grid[pixel] = part(gridded);
             if (!m_subjects.empty())
@@ -215,7 +268,7 @@ private:
                 }
     }
 
-    [[nodiscard]] Point look(int x, int y) const
+    [[nodiscard]] Point look(int x, int y)
     {
         const Vec3 way = m_rays(2 * (static_cast<float>(x) + 0.5f) / static_cast<float>(m_columns) - 1,
                                 1 - 2 * (static_cast<float>(y) + 0.5f) / static_cast<float>(m_rows));
@@ -229,26 +282,77 @@ private:
         p.part            = t.part;
         p.distance        = hit.distance;
         p.at              = m_from + way * hit.distance;
-        p.normal          = unit(t.normals[0] * (1 - hit.u - hit.v) + t.normals[1] * hit.u + t.normals[2] * hit.v);
+        const Vec3 flat  = cross(t.corners[1] - t.corners[0], t.corners[2] - t.corners[0]);
+        const Vec3 round = t.normals[0] * (1 - hit.u - hit.v) + t.normals[1] * hit.u + t.normals[2] * hit.v;
+        p.normal         = unit(length(round) > 0 ? round : flat); // a broken file's may cancel out, and face no way
         // From which side it is seen, the triangle tells: near the rim of a round thing its normals already lean away.
-        const Vec3 flat = cross(t.corners[1] - t.corners[0], t.corners[2] - t.corners[0]);
-        if (dot(flat, way) * dot(flat, p.normal) > 0)
-            p.normal = p.normal * -1;
-        if (m_options.shade)
-            p.lit = lit(p);
+        const float side = dot(flat, way) * dot(flat, p.normal) > 0 ? -1.f : 1.f;
+        p.normal         = p.normal * side;
+        // From the flat triangle, whole triangles would be dark where the round surface is lit, and the shadow's rim would go in steps.
+        if (m_options.shade || m_options.occlusion) {
+            const Vec3 from = offSurface(p, p.flat ? Vec3{} : upToRound(t, hit, p.at, side));
+            if (m_options.shade)
+                p.shade = shadeAt(p, from, t.object);
+            if (m_options.occlusion)
+                p.shut = lookAround(p, from, (y % k_block) * k_block + x % k_block);
+        }
         return p;
     }
 
-    [[nodiscard]] bool lit(const Point& p) const
+    /// Where light is looked for from \p p, whose round surface is \p up from there.
+    [[nodiscard]] Vec3 offSurface(const Point& p, Vec3 up) const
     {
         const Vec3 from = p.at + p.normal * k_offSurface;
-        if (m_light.sun && dot(p.normal, m_sun) > k_facing && !m_seen.blocked(from, m_sun, k_farAway))
-            return true;
-        if (!m_light.lamp)
-            return false;
-        const Vec3  to  = m_lamp - from;
-        const float far = length(to);
-        return dot(p.normal, to) > k_facing * far && !m_seen.blocked(from, to * (1 / far), far - k_beforeLamp);
+        // Not to the far side of what it stands in or against: a rock's foot would be dark under the ground.
+        const float far = length(up);
+        return far < k_offSurface || !m_seen.blocked(from, up * (1 / far), far) ? from + up : from;
+    }
+
+    /// Of the ways the ray at \p turn in its block looks from \p from, how many something near by ends.
+    [[nodiscard]] std::uint8_t lookAround(const Point& p, Vec3 from, int turn) const
+    {
+        const Vec3   side = unit(cross(std::fabs(p.normal.z) < k_upright ? Vec3{0, 0, 1} : Vec3{1, 0, 0}, p.normal)), other = cross(p.normal, side);
+        std::uint8_t shut = 0;
+        for (auto i = static_cast<std::size_t>(turn); i < m_ways.size(); i += k_block * k_block) {
+            const Vec3 w = m_ways[i];
+            if (m_seen.blocked(from, side * w.x + other * w.y + p.normal * w.z, k_shutIn))
+                ++shut;
+        }
+        return shut;
+    }
+
+    /// How shut in the place is that the ray at \p X, \p Y met, 0 to 1, by what the block of rays round it found there.
+    [[nodiscard]] float shutIn(int X, int Y) const
+    {
+        const Point& p = m_points[place(X, Y)];
+        if (!p.met)
+            return 0;
+        int shut = 0, rays = 0;
+        for (int b = std::max(m_top, Y - k_block / 2 + 1); b <= std::min(m_rows - 1, Y + k_block / 2); ++b)
+            for (int a = std::max(0, X - k_block / 2 + 1); a <= std::min(m_columns - 1, X + k_block / 2); ++a)
+                if (const Point& q = m_points[place(a, b)]; q.met && dot(p.normal, q.normal) > k_shareTurn && std::fabs(dot(q.at - p.at, p.normal)) < k_shareStep) {
+                    shut += q.shut;
+                    ++rays;
+                }
+        return static_cast<float>(shut) / static_cast<float>(rays * k_waysOfRay);
+    }
+
+    /// How dark it is at \p p, on \p object; light is looked for \p from there.
+    [[nodiscard]] std::uint8_t shadeAt(const Point& p, Vec3 from, std::uint32_t object)
+    {
+        const std::size_t all  = m_sources.size() + (m_light.sun ? 1 : 0);
+        std::size_t       lit  = m_light.sun && dot(p.normal, m_sun) > k_facing && !m_seen.blocked(from, m_sun, k_farAway) ? 1 : 0;
+        for (const Source& s : m_sources) {
+            const Vec3  to  = s.at - from;
+            const float far = length(to);
+            if (s.object == object || (dot(p.normal, to) > k_facing * far && !m_seen.blocked(from, to * (1 / far), far, s.object)))
+                ++lit;
+        }
+        if (lit == 0)
+            return k_dark;
+        if (!m_lit.load(std::memory_order_relaxed)) // written once, or the threads would wait for one another
+            m_lit.store(true, std::memory_order_relaxed);
+        return darkness(all - lit, all);
     }
 
     [[nodiscard]] bool onGrid(const Point& a, const Point& b)
@@ -266,12 +370,14 @@ private:
     const Vec3                      m_from;
     const Rays                      m_rays;
     const RayTree::Seen             m_seen;
-    const Vec3                      m_lamp;
+    const std::vector<Source>       m_sources;
+    const std::array<Vec3, k_ways>  m_ways = waysOut();
     const int                       m_columns, m_rows; //!< Of rays.
     const int                       m_line;            //!< In rays.
     LineFinder                      m_lines;
     Vec3                            m_sun;
     std::vector<std::uint8_t>       m_subjects; //!< For each part, the number of the subject it is of; empty when none are asked for.
+    std::atomic<bool>               m_lit = false; //!< Something seen is.
     // Of the band being drawn, for each ray:
     int                       m_top = 0; //!< The band's first row of rays.
     std::vector<Point>        m_points;
@@ -306,6 +412,7 @@ std::optional<Drawing> draw(const Scene& scene, const Shot& shot, const DrawOpti
     out.height = options.height;
     out.ink.resize(pixels);
     out.shade.resize(options.shade ? pixels : 0);
+    out.occlusion.resize(options.occlusion ? pixels : 0);
     out.grid.resize(options.grid ? pixels : 0);
     for (auto* whose : {&out.seen, &out.lined})
         whose->resize(options.subjects.empty() ? 0 : pixels);

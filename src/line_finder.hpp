@@ -29,6 +29,7 @@ namespace glbsketch {
 struct Point {
     bool          met = false, flat = false;
     std::uint8_t  shade = 0; //!< How dark it is there.
+    std::uint8_t  shut  = 0; //!< How many of the ways looked from there for occlusion end near by.
     std::uint32_t part = 0;
     float         distance = k_farAway;
     Vec3          normal, at;

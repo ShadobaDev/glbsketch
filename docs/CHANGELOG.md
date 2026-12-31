@@ -5,6 +5,10 @@ Changes between releases, for users of glbsketch. Versioning follows the pre-1.0
 
 ## [0.2.0]
 
+### Added
+
+- **Ambient occlusion** (`DrawOptions::occlusion`, `Drawing::occlusion`): how shut in each place is, whatever the lights do. Off until asked for.
+
 ### Changed
 
 - **Breaking: light comes from the sun and from the things named as shining** (`Light::sources`), as many as wanted, each throwing its own shadow. `Light::lamp` and `Light::lampAt` are gone:

@@ -93,13 +93,16 @@ A sun, on or off, and the things of the scene that shine, as many as the program
 
 ## A picture
 
-`draw()` gives, for each pixel, how much **ink**, **shade** and **grid** is on it, 0 to 255, each apart: the program colours them, and
+`draw()` gives, for each pixel, how much **ink**, **shade**, **occlusion** and **grid** is on it, 0 to 255, each apart: the program colours them, and
 can leave one out without drawing again. Where nothing is seen, there is nothing of any.
 
 - **Ink:** a line where one thing stands before another, where two pieces of a mesh meet, and, paler, along an edge within one. Two flat faces in one plane
   are one wall, whatever pieces it is made of: no line parts them. An edge that ends in another surface, and a thing that is there twice, leave no specks.
 - **Two lines that would run together are one:** where what is between them is no wider than twice a line and long, the weaker goes. A skirting board has its edge close by
   and is one line farther off. An outline, where something stands before what is behind it, always stays, and so do both sides of a thin thing.
+- **Occlusion,** when asked for, is how much of what is round a place is shut off by something within a metre: none in the open, half where a floor meets a wall, more in a tight corner. The lights
+  have no part in it: it gives depth to a room no light reaches. How strongly it is shown is the program's, and takes no drawing again. It is even on a bare wall, with no streaks. A picture
+  takes some two to four times as long with it, so it is not for while the camera moves.
 - **Grid:** on flat surfaces, half a metre to a square unless `gridEvery` says otherwise.
 - **Subjects:** things named in `DrawOptions::subjects` are told from the rest. For each pixel, `seen` says which of them has its surface there and `lined` which has the line,
   so that a program can colour, fill or cut them out. A line between two things is the nearer one's; where they touch, a foot and the floor, it is the subject's: the floor drawn without

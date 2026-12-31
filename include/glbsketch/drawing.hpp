@@ -37,6 +37,7 @@ struct DrawOptions {
     float    gridEvery = 0.5f; //!< Metres to a square of the grid.
     /// Things to be told from the rest of the picture, by name, whichever their version; at most 255. \see Drawing::seen
     std::vector<std::string> subjects = {};
+    bool occlusion = false; //!< How shut in each place is: \see Drawing::occlusion. Several times slower, so not for while the camera moves.
 };
 
 /**
@@ -51,6 +52,9 @@ struct Drawing {
     int                       width = 0, height = 0;
     std::vector<std::uint8_t> ink;   //!< The lines.
     std::vector<std::uint8_t> shade; //!< The shadow. None at all where nothing is lit: \see lit
+    /// How much of what is round a place is shut off by something within a metre, whatever the lights do: 0 in the open, some 128 where
+    /// a floor meets a wall. How strongly it is shown is the program's.
+    std::vector<std::uint8_t> occlusion;
     std::vector<std::uint8_t> grid;
     std::vector<std::uint8_t> seen;  //!< Whose surface is there.
     /// Whose line is there. One between two things is the nearer one's; where they only touch, as a foot and the floor, the subject's.

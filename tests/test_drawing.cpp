@@ -496,6 +496,56 @@ TEST(Draw, ShadowEndsInOneLineAcrossARoundThingOfFewSides)
     EXPECT_EQ(darker, 0) << "at its foot, where the round surface is under the ground";
 }
 
+TEST(Draw, WhatIsShutInIsToldWhateverTheLightsDo)
+{
+    GlbBuilder b; // a long wall on a floor
+    b.box("floor", {-30, -30, -1}, {30, 10, 0});
+    b.box("wall", {-30, 4, 0}, {30, 5, 9});
+    const Scene   s = Scene::read(b.write());
+    constexpr int k_side = 60;
+    Shot          shot;
+    shot.camera       = aimed(Camera{{0, 0, 1.5f}}, {0, 4, .5f});
+    shot.camera.width = 60;
+    DrawOptions o     = small(k_side, k_side);
+    o.fineness        = 2;
+    const auto without = draw(s, shot, o);
+    EXPECT_TRUE(without->occlusion.empty());
+    o.occlusion     = true;
+    const auto with = draw(s, shot, o);
+    EXPECT_EQ(with->ink, without->ink);
+    EXPECT_EQ(with->shade, without->shade);
+
+    constexpr int   k_streak = 6, k_half = 128, k_nearHalf = 12; // of 255
+    constexpr float k_foot = .05f, k_open = 1.05f;                // metres from where they meet: right by it, and past what is looked for
+    int             feet = 0, open = 0;
+    for (int y = 0; y < k_side; ++y) {
+        const auto at   = [&](int x) { return static_cast<int>(with->occlusion[static_cast<std::size_t>(y * k_side + x)]); };
+        int        low = 255, high = 0;
+        for (int x = 0; x < k_side; ++x) {
+            low  = std::min(low, at(x));
+            high = std::max(high, at(x));
+        }
+        EXPECT_LE(high - low, k_streak) << "it is the same all along the wall, row " << y;
+        const auto  seen = seenAt(s, shot, 1, .5f, (static_cast<float>(y) + .5f) / k_side);
+        const float off  = std::max(seen->point.z, 4 - seen->point.y);
+        if (off < k_foot) {
+            ++feet;
+            EXPECT_NEAR(at(k_side / 2), k_half, k_nearHalf) << "half of what is round it";
+        } else if (off > k_open) {
+            ++open;
+            EXPECT_EQ(high, 0);
+        }
+    }
+    EXPECT_GT(feet, 0);
+    EXPECT_GT(open, 0);
+
+    shot.light.sun  = false;
+    o.shade         = false;
+    const auto dark = draw(s, shot, o);
+    EXPECT_EQ(dark->occlusion, with->occlusion);
+    EXPECT_TRUE(dark->shade.empty());
+}
+
 TEST(Draw, TheGridIsHalfAMetreToASquareOrAsAsked)
 {
     GlbBuilder b;
@@ -598,6 +648,7 @@ TEST(Draw, ItIsTheSameHoweverManyThreadsDrawIt)
     o.height        = 45;
     o.line          = 3;
     o.grid          = true;
+    o.occlusion     = true;
     o.subjects      = {"Mara"};
     o.threads       = 1;
     const auto one  = draw(s, shot, o);
@@ -606,6 +657,7 @@ TEST(Draw, ItIsTheSameHoweverManyThreadsDrawIt)
     EXPECT_EQ(one->ink, many->ink);
     EXPECT_EQ(one->shade, many->shade);
     EXPECT_EQ(one->grid, many->grid);
+    EXPECT_EQ(one->occlusion, many->occlusion);
     EXPECT_EQ(one->seen, many->seen);
     EXPECT_EQ(one->lined, many->lined);
 }

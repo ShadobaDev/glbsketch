@@ -10,7 +10,7 @@ if(NOT GTest_FOUND)
     FetchContent_MakeAvailable(GTest)
 endif()
 
-add_executable(glbsketch-tests glb_builder.hpp test_drawing.cpp test_glb_reader.cpp test_line_finder.cpp test_ray_tree.cpp test_scene.cpp)
+add_executable(glbsketch-tests glb_builder.hpp test_check.cpp test_drawing.cpp test_glb_reader.cpp test_line_finder.cpp test_ray_tree.cpp test_scene.cpp)
 target_include_directories(glbsketch-tests PRIVATE "${PROJECT_SOURCE_DIR}/src") # what no program is shown: SceneData, RayTree
 target_link_libraries(glbsketch-tests PRIVATE glbsketch::glbsketch glbsketch_warnings GTest::gtest_main)
 

@@ -104,6 +104,20 @@ can leave one out without drawing again. Where nothing is seen, there is nothing
 
 `seenAt()` tells what object is at a point of the picture, where on it, and how far.
 
+## A check
+
+`check()` tells of the things asked about which go through each other and which hang in the air. It tells what is so, not what is wrong: a lamp may hang, and somebody sinks into
+a cushion. A program that does not call it does not carry it.
+
+- **Through each other** are two things when a side of a triangle of one lies inside the other. It is told how far, and which way along the axes, one has to be moved to come free, by the
+  shortest such move, and where they are deepest in each other. What comes free by less than `least`, a centimetre, only touches. How deep they are is not told: a post right through a thin
+  board is no deeper in it than half the board.
+- **An inside** is had by a piece of a mesh whose surface has no hole. One with a hole can be in another, but nothing in it; of two such whose surfaces meet, only that is told (`unsure`).
+- **Joined** is what is no farther apart than `joined`, a centimetre, or meets. What is joined, through others too, to a thing that reaches as low as the lowest, stands; all else hangs, and
+  is told with the nearest thing it is not joined to.
+- **Versions of one thing** are not held against each other. Which are there, the program says: what is seen together, as a rule.
+- **It stops** soon when asked to, and then gives nothing.
+
 ## A file is not trusted
 
 A scene comes from an assistant, a shop or a stranger. Whatever the bytes are, `Scene::read()` returns a scene or throws `SceneError`

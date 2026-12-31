@@ -17,6 +17,15 @@ work happens in.
 
 ---
 
+## PATCH — additions
+
+- **Faster rays on the CPU.** First measured again, at few threads and in a larger scene too; then several boxes or rays at
+  once (SIMD). It helps every computer, and there is still one renderer.
+- **The graphics card, for the picture while the camera moves.** Only if that is not enough. A compute shader walks the same tree, so every lens
+  and the sharp shadow stay. The picture to keep is still drawn on the CPU: cards do not promise the same picture
+  as each other. The card and the scene on it have to outlive one drawing, so the program would hold an object for them: an
+  exception to *nothing is kept between calls*, to be settled before any code.
+
 ## Later
 
 - Compressed geometry (Draco, meshopt), once a file somebody wants to use needs it.

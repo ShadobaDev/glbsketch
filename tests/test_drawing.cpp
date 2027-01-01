@@ -8,6 +8,7 @@
  */
 
 #include "glb_builder.hpp"
+#include "inside.hpp"
 
 #include <glbsketch/drawing.hpp>
 
@@ -703,6 +704,100 @@ TEST(Draw, ItIsTheSameHoweverManyThreadsDrawIt)
     EXPECT_EQ(one->occlusion, many->occlusion);
     EXPECT_EQ(one->seen, many->seen);
     EXPECT_EQ(one->lined, many->lined);
+}
+
+TEST(Inside, ItTellsHowADrawingWasMadeAndChangesNothingOfIt)
+{
+    constexpr int k_side = 41, k_middle = k_side / 2 * k_side + k_side / 2; // pixels
+    const Scene   s = oneBox(); // its front is 4 m away
+    Shot          shot;
+    shot.camera.width = 60;
+    DrawOptions o = small(k_side, k_side);
+    o.occlusion = o.grid = true;
+    const auto plain     = draw(s, shot, o);
+
+    Inside times;
+    EXPECT_EQ(draw(s, shot, o, {}, times)->ink, plain->ink);
+    for (const Inside::Time t : {times.looking, times.lines, times.pixels})
+        EXPECT_GT(t, Inside::Time{});
+    EXPECT_TRUE(times.distance.empty());
+
+    Inside all;
+    all.pictures      = true;
+    const auto same   = draw(s, shot, o, {}, all);
+    EXPECT_EQ(same->ink, plain->ink);
+    EXPECT_EQ(same->shade, plain->shade);
+    EXPECT_EQ(same->grid, plain->grid);
+    EXPECT_EQ(same->occlusion, plain->occlusion);
+    EXPECT_NEAR(all.distance[k_middle], 4, k_near);
+    expectNear(all.facing[k_middle], {0, -1, 0});
+    EXPECT_TRUE(std::isinf(all.distance[0])) << "beside the box";
+    expectNear(all.facing[0], {});
+    for (const auto& away : {all.strays, all.slivers})
+        EXPECT_EQ(away, std::vector<std::uint8_t>(k_side * k_side)) << "nothing was";
+}
+
+TEST(Inside, ItTellsALineThatWasTooNearToAnother)
+{
+    GlbBuilder b; // a board stands out of the wall by so little that its side is a sliver
+    b.box("wall", {-10, 4, -10}, {10, 5, 10});
+    b.box("board", {.5f, 3.85f, -10}, {2, 4, 10});
+    const Scene s = Scene::read(b.write());
+    Shot        shot;
+    shot.camera.width = 90;
+    DrawOptions o     = small(1600, 40);
+    o.line            = 2;
+    Inside inside;
+    inside.pictures = true;
+    const auto d    = draw(s, shot, o, {}, inside);
+    const auto gone = marksInRow(inside.slivers, 1600, 20);
+    ASSERT_EQ(gone.size(), 2u) << "one line, two pixels wide";
+    EXPECT_NEAR(gone[0], 904, 3) << "the board's edge";
+    EXPECT_EQ(d->ink[static_cast<std::size_t>(20 * 1600 + gone[1])], 0);
+
+    Inside byMany;
+    byMany.pictures = true;
+    o.threads        = 4;
+    EXPECT_EQ(draw(s, shot, o, {}, byMany)->ink, d->ink);
+    EXPECT_EQ(byMany.slivers, inside.slivers);
+    EXPECT_TRUE(std::ranges::equal(byMany.distance, inside.distance, [](float one, float other) { return std::fabs(one - other) < k_near; }));
+
+    // Its far side, where the wall behind shows at once: some pixel there stands past the limit, and the board's front is short of it.
+    o.fineness = 4;
+    bool past  = false;
+    for (int x = 1200; x < 1230; ++x) {
+        const auto gap = gapAt(s, shot, o, x, 20);
+        past |= gap && gap->step > gap->stepOfLine;
+    }
+    EXPECT_TRUE(past);
+    EXPECT_LT(gapAt(s, shot, o, 1100, 20)->step, gapAt(s, shot, o, 1100, 20)->stepOfLine);
+}
+
+TEST(Inside, TheGapOfAPixelSaysHowFarItIsFromALine)
+{
+    constexpr int   k_side = 41;
+    constexpr float k_degrees = .1f;
+    GlbBuilder      b;
+    b.box("box", {-1, 4, -1}, {1, 6, 1});
+    const Scene s = Scene::read(b.write());
+    Shot        shot;
+    shot.camera.at    = {3, 3, 0}; // it sees the front and the right side
+    shot.camera       = aimed(shot.camera, {1, 4, 0});
+    shot.camera.width = 60;
+    DrawOptions o     = small(k_side, k_side);
+    o.fineness        = 2;
+    float most = 0, least = 180;
+    for (int x = k_side / 2 - 1; x <= k_side / 2 + 1; ++x) {
+        const auto gap = gapAt(s, shot, o, x, k_side / 2);
+        ASSERT_TRUE(gap);
+        EXPECT_LT(gap->step, gap->stepOfLine);
+        most  = std::max(most, gap->turn);
+        least = std::min(least, gap->turn);
+    }
+    EXPECT_NEAR(most, 90, k_degrees) << "across the corner";
+    EXPECT_NEAR(least, 0, k_degrees) << "beside it";
+    shot.camera.yaw += 180;
+    EXPECT_FALSE(gapAt(s, shot, o, 0, 0)) << "nothing is there";
 }
 
 TEST(Draw, ATallPictureHasNoSeamWhereOneBandEnds)

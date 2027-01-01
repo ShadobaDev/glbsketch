@@ -13,6 +13,7 @@
 #ifndef GLBSKETCH_LINE_FINDER_HPP
 #define GLBSKETCH_LINE_FINDER_HPP
 
+#include "inside.hpp"
 #include "ray_tree.hpp"
 
 #include <glbsketch/scene.hpp>
@@ -74,6 +75,11 @@ public:
     /// Step 5: for each ray, how dark the line is to the next one or the one below; and in \p whose, if there is one, whose it is,
     /// by the number \p numbers has for each part.
     void ink(int y, std::uint8_t* row, const std::vector<std::uint8_t>& numbers, std::uint8_t* whose) const;
+    /// With step 5: for each ray, how dark the line was that step 3 took away, and step 4.
+    void takenAway(int y, std::uint8_t* strays, std::uint8_t* slivers) const;
+
+    /// How near two neighbours that met something are to having a line between them.
+    [[nodiscard]] Gap gap(const Point& a, const Point& b) const noexcept;
 
 private:
     /// Rays side by side in a row or a column with no line between them, and a line at both ends.
@@ -102,6 +108,9 @@ private:
 
     [[nodiscard]] std::uint8_t between(const Point& a, const Point& b) const noexcept;
     [[nodiscard]] bool         apart(const Point& a, const Point& b, float off) const noexcept;
+
+    /// The line to be drawn between the rays kept at \p at and \p next, where \p found was before slivers were joined.
+    [[nodiscard]] std::uint8_t drawn(std::size_t at, std::size_t next, std::uint8_t found) const;
 
     [[nodiscard]] std::uint8_t ownerOf(const Point& a, const Point& b, const std::vector<std::uint8_t>& numbers) const noexcept;
 

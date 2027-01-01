@@ -204,6 +204,7 @@ src/
 
 - **Layout:** what a program may include is in `include/glbsketch/`, everything else in `src/`; a class's files are
   named after it, with no directory of their own while there are so few.
+- **`src/inside.hpp` is for tools that develop glbsketch:** times and pictures of how a drawing was made. It includes only public headers, and nothing in it is promised.
 - **Third-party code** is not copied into the repository: CMake downloads it, a published version checked by its hash.
 - **Names of constants** in a source file start with `k_`.
 - **Class-size exceptions:** none.

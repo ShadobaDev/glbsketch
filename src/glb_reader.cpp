@@ -384,7 +384,8 @@ private:
     /// Adds the triangles of one piece of a mesh.
     void readPart(const cgltf_primitive& piece, const Matrix& place, std::uint32_t object, Box& box)
     {
-        const std::uint32_t part = m_parts++;
+        const auto part = static_cast<std::uint32_t>(m_out.parts.size());
+        m_out.parts.push_back(k_noObject);
         if (!isSurface(piece))
             return;
         const bool            strip = piece.type == cgltf_primitive_type_triangle_strip, fan = piece.type == cgltf_primitive_type_triangle_fan;
@@ -438,6 +439,7 @@ private:
             const Vec3 own = span * (1 / size);
             m_out.flat.push_back(std::ranges::all_of(out.normals, [&](Vec3 n) { return std::fabs(dot(n, own)) > k_flat; }));
             m_out.triangles.push_back(out);
+            m_out.parts[part] = object;
         }
     }
 
@@ -463,7 +465,6 @@ private:
     std::unique_ptr<cgltf_data, Free> m_file;
     std::vector<bool>                 m_solid; //!< For each mesh, whether it has triangles.
     std::vector<bool>                 m_draws; //!< For each node, see draws().
-    std::uint32_t                     m_parts = 0; //!< Read so far.
     SceneData                         m_out;
 };
 

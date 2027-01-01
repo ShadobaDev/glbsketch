@@ -20,6 +20,7 @@
 #include <optional>
 #include <stop_token>
 #include <string>
+#include <thread>
 #include <type_traits>
 #include <vector>
 
@@ -656,25 +657,28 @@ TEST(Draw, ASubjectIsToldFromTheRest)
     EXPECT_EQ(linesAround(at(-1, 3, .59f)), Whose{0}) << "the table before her keeps its own";
 }
 
-TEST(View, AskedOftenItTellsWhatSeenAtDoes)
+TEST(Draw, WhatWasSeenBeforeIsNotSeenNow)
 {
-    Shot shot;
-    shot.camera                    = aimed(Camera{{1.5f, -2.5f, 1.6f}}, {-1, 1, .8f});
-    const Scene               s    = room();
-    const glbsketch::View     view = [&] { return glbsketch::View(room(), shot, 1.5f); }(); // its scene is not ours to keep
-    constexpr int             k_steps = 12;
-    int                       met     = 0;
-    for (int i = 0; i < k_steps * k_steps; ++i) {
-        const float x = (static_cast<float>(i % k_steps) + .5f) / k_steps, y = (static_cast<float>(i / k_steps) + .5f) / k_steps;
-        const auto  once = seenAt(s, shot, 1.5f, x, y), often = view.at(x, y);
-        ASSERT_EQ(once.has_value(), often.has_value());
-        if (!once)
-            continue;
-        ++met;
-        EXPECT_EQ(once->object, often->object);
-        EXPECT_NEAR(once->distance, often->distance, k_near);
-    }
-    EXPECT_GT(met, k_steps);
+    const Scene s = room();
+    Shot        with, without;
+    with.camera = without.camera = aimed(Camera{{1.5f, -2.5f, 1.6f}}, {-1, 1, .8f});
+    without.hidden               = {"Mara"};
+    const DrawOptions o          = small(80, 60);
+    const auto        sees       = [&](const Shot& shot) { return *draw(s, shot, o); };
+    const Drawing     first = sees(with), other = sees(without);
+    EXPECT_NE(first.ink, other.ink);
+    EXPECT_EQ(sees(with).ink, first.ink);
+    EXPECT_EQ(sees(without).ink, draw(room(), without, o)->ink) << "as in a scene that showed nothing else before";
+
+    // And from several threads at once, each with its own.
+    std::vector<std::thread> threads;
+    for (int i = 0; i < 4; ++i)
+        threads.emplace_back([&, i] {
+            for (int n = 0; n < 5; ++n)
+                EXPECT_EQ(sees(i % 2 ? with : without).ink, (i % 2 ? first : other).ink);
+        });
+    for (std::thread& t : threads)
+        t.join();
 }
 
 TEST(Draw, ItIsTheSameHoweverManyThreadsDrawIt)

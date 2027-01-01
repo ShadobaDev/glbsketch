@@ -218,6 +218,22 @@ std::size_t RayTree::split(std::vector<Node>& nodes, std::size_t node, std::size
     return most;
 }
 
+void RayTree::passing(Vec3 from, Vec3 way, std::vector<std::uint32_t>& out) const
+{
+    const Way                  ray(from, way);
+    std::vector<std::uint32_t> waiting{0};
+    while (!waiting.empty()) {
+        const Node& node = m_nodes[waiting.back()];
+        waiting.pop_back();
+        if (ray.enters(node.box, k_farAway) == k_nowhere)
+            continue;
+        for (std::uint32_t i = node.first; i < node.first + node.count; ++i)
+            out.push_back(m_leaves[i].triangle);
+        if (node.count == 0)
+            waiting.insert(waiting.end(), {node.first, node.first + 1});
+    }
+}
+
 RayTree::Seen::Seen(const RayTree& tree, Mask mask) : m_leaves(tree.m_leaves), m_nodes(tree.m_nodes), m_mask(std::move(mask))
 {
     // From the innermost out: they stand after those they are in.

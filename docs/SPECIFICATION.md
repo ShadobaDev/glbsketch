@@ -6,8 +6,9 @@ What glbsketch does and what must not break. It describes the code as it is; wha
 
 A static C++20 library, namespace `glbsketch`. A program hands it a scene file it holds in memory and asks for its picture from a camera.
 
-**The library guarantees:** a file is read, or refused with a reason; no other file, no window, no network is ever touched; nothing is
-kept between calls; the same input gives the same answer.
+**The library guarantees:** a file is read, or refused with a reason; no other file, no window, no network is ever touched; the same
+input gives the same answer. Nothing is kept between calls but, within a scene, what of it was seen last: a camera that moves sees the same things, and is not
+to wait for a look at every triangle each time.
 
 **The program owns:** where scenes and shots are kept, the window, the mouse and keys and how fast one walks, the colours, and every
 word about comics, pages and panels: the library knows none of them.
@@ -111,8 +112,7 @@ can leave one out without drawing again. Where nothing is seen, there is nothing
 - **The same input gives the same picture,** however many threads draw it. A picture of any height takes no more than about 200 MB while it is drawn.
 - **It stops** within a few rows when asked to (`std::stop_token`), and then gives nothing.
 
-`View` tells what object is at a point of a shot's picture, where on it, and how far. Making one goes through the whole scene, some 0.3 s for ten million triangles, and asking it
-costs next to nothing: a program keeps it while the shot stays. `seenAt()` makes one for a single question.
+`seenAt()` tells what object is at a point of the picture, where on it, and how far.
 
 ## A check
 

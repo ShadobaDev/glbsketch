@@ -22,6 +22,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <memory>
 #include <stdexcept>
 #include <thread>
 
@@ -138,7 +139,7 @@ class Painter {
 public:
     Painter(const SceneData& scene, const Shot& shot, const DrawOptions& options)
         : m_scene(scene), m_options(options), m_light(shot.light), m_from(shot.camera.at),
-          m_rays(shot.camera, static_cast<float>(options.width) / static_cast<float>(options.height)), m_seen(scene.tree, drawnMask(scene, shot)),
+          m_rays(shot.camera, static_cast<float>(options.width) / static_cast<float>(options.height)), m_kept(seenOf(scene, drawnMask(scene, shot))), m_seen(*m_kept),
           m_sources(sourcesOf(scene, shot)), m_columns(options.width * options.fineness), m_rows(options.height * options.fineness),
           m_line(std::max(1, static_cast<int>(std::lround(options.line * static_cast<float>(options.fineness))))),
           m_lines(m_columns, m_rows, m_line, options.fineness, m_rays.spread(1 / static_cast<float>(m_columns)))
@@ -152,11 +153,8 @@ public:
             const auto at = std::ranges::find(options.subjects, o.name);
             numbers.push_back(at == options.subjects.end() ? std::uint8_t{0} : static_cast<std::uint8_t>(at - options.subjects.begin() + 1));
         }
-        for (const Triangle& t : scene.triangles) {
-            if (t.part >= m_subjects.size())
-                m_subjects.resize(t.part + std::size_t{1});
-            m_subjects[t.part] = numbers[t.object];
-        }
+        for (const std::uint32_t object : scene.parts)
+            m_subjects.push_back(object == k_noObject ? std::uint8_t{0} : numbers[object]);
     }
 
     /// \return Whether it was not stopped.
@@ -369,7 +367,8 @@ private:
     const Light&                    m_light;
     const Vec3                      m_from;
     const Rays                      m_rays;
-    const RayTree::Seen             m_seen;
+    const std::shared_ptr<const RayTree::Seen> m_kept; //!< The scene may let it go meanwhile.
+    const RayTree::Seen&            m_seen;
     const std::vector<Source>       m_sources;
     const std::array<Vec3, k_ways>  m_ways = waysOut();
     const int                       m_columns, m_rows; //!< Of rays.
@@ -418,32 +417,14 @@ std::optional<Drawing> draw(const Scene& scene, const Shot& shot, const DrawOpti
     return whole ? std::optional<Drawing>(std::move(out)) : std::nullopt;
 }
 
-struct View::Data {
-    Data(const Scene& of, const Shot& shot, float aspect)
-        : scene(of), from(shot.camera.at), rays(shot.camera, aspect), seen(scene.data().tree, drawnMask(scene.data(), shot))
-    {
-    }
-
-    const Scene         scene; //!< Kept for as long as this is: the next ones look into it.
-    const Vec3          from;
-    const Rays          rays;
-    const RayTree::Seen seen;
-};
-
-View::View(const Scene& scene, const Shot& shot, float aspect) : m_data(std::make_shared<const Data>(scene, shot, aspect)) {}
-
-std::optional<Seen> View::at(float x, float y) const
-{
-    const Vec3 way = m_data->rays(2 * x - 1, 1 - 2 * y);
-    Hit        hit;
-    if (!m_data->seen.first(m_data->from, way, k_farAway, hit))
-        return std::nullopt;
-    return Seen{m_data->scene.data().triangles[hit.triangle].object, m_data->from + way * hit.distance, hit.distance};
-}
-
 std::optional<Seen> seenAt(const Scene& scene, const Shot& shot, float aspect, float x, float y)
 {
-    return View(scene, shot, aspect).at(x, y);
+    const SceneData& data = scene.data();
+    const Vec3       way  = Rays(shot.camera, aspect)(2 * x - 1, 1 - 2 * y);
+    Hit              hit;
+    if (!seenOf(data, drawnMask(data, shot))->first(shot.camera.at, way, k_farAway, hit))
+        return std::nullopt;
+    return Seen{data.triangles[hit.triangle].object, shot.camera.at + way * hit.distance, hit.distance};
 }
 
 } // namespace glbsketch

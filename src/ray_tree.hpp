@@ -55,6 +55,9 @@ public:
     /// Of at least one. \p threads build it, the same one however many; 0: as many as spareThreads() says.
     explicit RayTree(std::span<const Triangle> triangles, unsigned threads = 0);
 
+    /// Adds to \p out the triangles in the boxes a ray from \p from along \p way goes through: all it crosses, and some it does not.
+    void passing(Vec3 from, Vec3 way, std::vector<std::uint32_t>& out) const;
+
     [[nodiscard]] std::size_t depth() const noexcept { return m_depth; } //!< The most boxes within one another.
 
 private:
@@ -89,6 +92,7 @@ public:
 
     /// The first triangle met from \p from along \p way (one long), nearer than \p far. \return Whether there is one.
     [[nodiscard]] bool first(Vec3 from, Vec3 way, float far, Hit& hit) const noexcept;
+    [[nodiscard]] const Mask& mask() const noexcept { return m_mask; }
     /// Whether anything stands in the way, but for the object \p except.
     [[nodiscard]] bool blocked(Vec3 from, Vec3 way, float far, std::uint32_t except = k_noObject) const noexcept;
 

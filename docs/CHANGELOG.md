@@ -5,12 +5,9 @@ Changes between releases, for users of glbsketch. Versioning follows the pre-1.0
 
 ## [0.2.1]
 
-### Added
-
-- **What is at many points of a picture** (`View`): made once for a shot, it answers at once, in a scene of millions of triangles too. `seenAt()` goes through the whole scene at every call.
-
 ### Changed
 
+- **While the camera moves, a large scene is drawn many times faster,** and `seenAt()` answers at once: what is hidden and shown is gone through only when it changes.
 - **A large scene is read two to three times faster,** by all the computer's threads but two, and takes less memory.
 - **A scene past the limits is told with numbers:** how many triangles it has, or how large the file is, and the limit.
 

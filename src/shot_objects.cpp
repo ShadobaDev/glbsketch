@@ -30,32 +30,40 @@ constexpr int             k_enough = 2;
 void dropAround(const SceneData& scene, Vec3 p, Mask& mask)
 {
     // Of a closed part, a ray from inside crosses the surface an odd number of times.
-    std::uint32_t parts = 0;
-    for (const Triangle& t : scene.triangles)
-        parts = std::max(parts, t.part + 1);
-    struct Part {
-        std::uint32_t                object = 0;
-        std::array<std::uint32_t, 3> crossings{};
-    };
-    std::vector<Part> met(parts);
-    for (const Triangle& t : scene.triangles) {
-        if (!mask[t.object])
-            continue;
-        met[t.part].object = t.object;
-        const Vec3 second = t.corners[1] - t.corners[0], third = t.corners[2] - t.corners[0], s = p - t.corners[0];
-        const Vec3 w = cross(s, second);
-        for (std::size_t k = 0; k < k_ways.size(); ++k) {
-            const Vec3  q     = cross(k_ways[k], third);
+    std::map<std::uint32_t, std::array<std::uint32_t, k_ways.size()>> met; // by part
+    std::vector<std::uint32_t>                                        near;
+    for (std::size_t k = 0; k < k_ways.size(); ++k) {
+        near.clear();
+        scene.tree.passing(p, k_ways[k], near);
+        for (const std::uint32_t i : near) {
+            const Triangle& t = scene.triangles[i];
+            if (!mask[t.object])
+                continue;
+            const Vec3  second = t.corners[1] - t.corners[0], third = t.corners[2] - t.corners[0], s = p - t.corners[0];
+            const Vec3  w = cross(s, second), q = cross(k_ways[k], third);
             const float slant = dot(second, q);
             const float u = dot(s, q) / slant, v = dot(k_ways[k], w) / slant;
             // Along its plane, these are no numbers or too large, and it is not crossed.
             if (u >= 0 && v >= 0 && u + v <= 1 && dot(third, w) / slant > 0)
-                ++met[t.part].crossings[k];
+                ++met[t.part][k];
         }
     }
-    for (const Part& part : met)
-        if (std::ranges::count_if(part.crossings, [](std::uint32_t n) { return n % 2 == 1; }) >= k_enough)
-            mask[part.object] = 0;
+    for (const auto& [part, crossings] : met)
+        if (std::ranges::count_if(crossings, [](std::uint32_t n) { return n % 2 == 1; }) >= k_enough)
+            mask[scene.parts[part]] = 0;
+}
+
+std::shared_ptr<const RayTree::Seen> seenOf(const SceneData& scene, const Mask& mask)
+{
+    {
+        const std::lock_guard held(scene.last->lock);
+        if (scene.last->seen && scene.last->seen->mask() == mask)
+            return scene.last->seen;
+    }
+    auto                  seen = std::make_shared<const RayTree::Seen>(scene.tree, mask); // others need not wait for it
+    const std::lock_guard held(scene.last->lock);
+    scene.last->seen = seen;
+    return seen;
 }
 
 std::map<std::string_view, std::size_t> versionsOf(const SceneData& scene, const Shot& shot)

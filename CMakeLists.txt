@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 project(glbsketch
-    VERSION 0.2.1
+    VERSION 0.2.2
     DESCRIPTION "Draws a 3D scene (GLB) from a camera as a sketch: lines, shadow and a perspective grid"
     LANGUAGES C CXX)
 

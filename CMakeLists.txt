@@ -30,6 +30,7 @@ add_library(glbsketch STATIC
     src/drawing.cpp
     src/extras_writer.cpp
     src/glb_reader.cpp src/glb_reader.hpp
+    src/inside.hpp
     src/json_values.cpp src/json_values.hpp
     src/line_finder.cpp src/line_finder.hpp
     src/ray_tree.cpp src/ray_tree.hpp

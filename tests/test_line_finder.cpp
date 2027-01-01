@@ -12,8 +12,10 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <functional>
+#include <utility>
 #include <vector>
 
 using namespace glbsketch;
@@ -37,8 +39,10 @@ Point wall(int x, int y, std::uint32_t part, float depth, Vec3 normal = {0, -1, 
     return p;
 }
 
-/// The lines of the picture that has \p met at each place, for lines 2 rays wide: what is between two and 4 rays wide is a sliver.
-std::vector<std::vector<int>> lines(const std::function<Point(int, int)>& met)
+/// Gives \p row what finds the lines of the picture that has \p met at each place, and each of its rows, for lines 2 rays wide: what is between
+/// two and 4 rays wide is a sliver.
+template <class Row>
+void eachRow(const std::function<Point(int, int)>& met, Row row)
 {
     std::vector<Point> points;
     for (int y = 0; y < k_side; ++y)
@@ -49,19 +53,46 @@ std::vector<std::vector<int>> lines(const std::function<Point(int, int)>& met)
     for (const auto step : {&LineFinder::compare, &LineFinder::findStrays, &LineFinder::mend, &LineFinder::joinSlivers})
         for (int y = 0; y < k_side; ++y)
             (finder.*step)(y);
-    std::vector<std::vector<int>> out;
-    for (int y = 0; y < k_side; ++y) {
-        std::vector<std::uint8_t> row(k_side);
-        finder.ink(y, row.data(), {}, nullptr);
-        out.emplace_back();
-        for (int x = 0; x < k_side; ++x)
-            if (row[static_cast<std::size_t>(x)] > 0)
-                out.back().push_back(x);
-    }
-    return out;
+    for (int y = 0; y < k_side; ++y)
+        row(finder, y);
 }
 
 using Row = std::vector<int>;
+
+/// Where \p line has any.
+Row marked(const std::vector<std::uint8_t>& line)
+{
+    Row out;
+    for (int x = 0; x < k_side; ++x)
+        if (line[static_cast<std::size_t>(x)] > 0)
+            out.push_back(x);
+    return out;
+}
+
+/// The lines of the picture that has \p met at each place.
+std::vector<Row> lines(const std::function<Point(int, int)>& met)
+{
+    std::vector<Row> out;
+    eachRow(met, [&](const LineFinder& finder, int y) {
+        std::vector<std::uint8_t> row(k_side);
+        finder.ink(y, row.data(), {}, nullptr);
+        out.push_back(marked(row));
+    });
+    return out;
+}
+
+/// The lines taken away from its middle row: with strays, and with slivers.
+std::pair<Row, Row> takenAway(const std::function<Point(int, int)>& met)
+{
+    std::pair<Row, Row> out;
+    eachRow(met, [&](const LineFinder& finder, int y) {
+        std::vector<std::uint8_t> strays(k_side), slivers(k_side);
+        finder.takenAway(y, strays.data(), slivers.data());
+        if (y == k_middle)
+            out = {marked(strays), marked(slivers)};
+    });
+    return out;
+}
 
 } // namespace
 
@@ -177,4 +208,37 @@ TEST(LineFinder, ManyLinesSideBySideAllStay)
     // The first goes on past the picture, so it may be wide, and takes the second in.
     for (int x = 8; x < k_side - 1; x += 3)
         EXPECT_TRUE(std::ranges::count(drawn[k_middle], x)) << x;
+}
+
+TEST(LineFinder, ItTellsWhichLinesItTookAwayAndWhy)
+{
+    const Row both{k_middle - 1, k_middle};
+    EXPECT_EQ(takenAway([](int x, int y) { return x == k_middle && y == k_middle ? wall(x, y, 2, 2, {0, 0, 1}) : wall(x, y, 1, 2); }), (std::pair{both, Row{}}));
+    const auto board = [](int side) {
+        return takenAway([side](int x, int y) {
+            return x < k_middle ? wall(x, y, 1, 2) : x < k_middle + side ? wall(x, y, 2, 1.995f, {-1, 0, 0}) : wall(x, y, 2, 1.99f);
+        });
+    };
+    EXPECT_EQ(board(4), (std::pair{Row{}, Row{k_middle + 3}})) << "the edge of a board on a wall";
+    EXPECT_EQ(board(7), (std::pair{Row{}, Row{}})) << "a board wide enough for both";
+}
+
+TEST(LineFinder, TheGapItTellsIsTheOneItGoesBy)
+{
+    constexpr float  k_near = 1e-3f;
+    const LineFinder finder(k_side, k_side, 2, 1, k_apart / 2);
+    const Gap        none = finder.gap(wall(0, 0, 1, 2), wall(1, 0, 1, 2));
+    EXPECT_NEAR(none.turn, 0, k_near);
+    EXPECT_NEAR(none.step, 0, k_near);
+    EXPECT_NEAR(finder.gap(wall(0, 0, 1, 2), wall(1, 0, 1, 2, {-1, 0, 0})).turn, 90, k_near);
+
+    // A fold and a step of one piece, just short of each limit and just past it.
+    const auto line = [](const std::function<Point(int, int)>& met) { return !lines(met)[k_middle].empty(); };
+    for (const float times : {.98f, 1.02f}) {
+        const float turned = none.turnOfLine * times * 3.14159265f / 180;
+        EXPECT_EQ(line([&](int x, int y) { return x < k_middle ? wall(x, y, 1, 2) : wall(x, y, 1, 2, {std::sin(turned), -std::cos(turned), 0}); }), times > 1);
+        // Half the way from one place to the other counts, as they are straight behind one another.
+        const float behind = 2 + 2 * none.stepOfLine * times;
+        EXPECT_EQ(line([&](int x, int y) { return wall(x, y, 1, x < k_middle ? 2 : behind); }), times > 1);
+    }
 }

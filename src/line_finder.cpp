@@ -12,6 +12,7 @@
 
 #include "line_finder.hpp"
 
+#include "rays.hpp"
 #include "vector_math.hpp"
 
 #include <algorithm>
@@ -248,13 +249,8 @@ std::optional<std::uint32_t> LineFinder::beyond(const Run& run) const
 void LineFinder::ink(int y, std::uint8_t* row, const std::vector<std::uint8_t>& numbers, std::uint8_t* whose) const
 {
     for (int x = 0; x < m_columns; ++x) {
-        const std::size_t at   = place(x, y);
-        const auto        line = [&](std::size_t next, std::uint8_t found) {
-            // Where a sliver ends, no line parts what was joined from what is left of it.
-            const bool here = m_taken[at] != m_met[at], there = m_taken[next] != m_met[next];
-            return (found != 0 ? here || there : here && there) ? between((*m_points)[m_taken[at]], (*m_points)[m_taken[next]]) : found;
-        };
-        const std::uint8_t right = x + 1 < m_columns ? line(at + 1, m_right[at]) : std::uint8_t{0}, down = y + 1 < m_rows ? line(place(x, y + 1), m_down[at]) : std::uint8_t{0};
+        const std::size_t  at    = place(x, y);
+        const std::uint8_t right = x + 1 < m_columns ? drawn(at, at + 1, m_right[at]) : std::uint8_t{0}, down = y + 1 < m_rows ? drawn(at, place(x, y + 1), m_down[at]) : std::uint8_t{0};
         row[x] = std::max(right, down);
         if (!whose)
             continue;
@@ -265,6 +261,40 @@ void LineFinder::ink(int y, std::uint8_t* row, const std::vector<std::uint8_t>& 
         if (whose[x] == 0)
             whose[x] = owner(down, at + static_cast<std::size_t>(m_columns));
     }
+}
+
+std::uint8_t LineFinder::drawn(std::size_t at, std::size_t next, std::uint8_t found) const
+{
+    // Where a sliver ends, no line parts what was joined from what is left of it.
+    const bool here = m_taken[at] != m_met[at], there = m_taken[next] != m_met[next];
+    return (found != 0 ? here || there : here && there) ? between((*m_points)[m_taken[at]], (*m_points)[m_taken[next]]) : found;
+}
+
+void LineFinder::takenAway(int y, std::uint8_t* strays, std::uint8_t* slivers) const
+{
+    for (int x = 0; x < m_columns; ++x) {
+        const std::size_t at = place(x, y);
+        strays[x] = slivers[x] = 0;
+        const auto line = [&](std::size_t next, std::uint8_t mended) {
+            if (drawn(at, next, mended) != 0)
+                return;
+            slivers[x] = std::max(slivers[x], mended);
+            strays[x]  = std::max(strays[x], mended != 0 ? std::uint8_t{0} : between((*m_points)[at], (*m_points)[next]));
+        };
+        if (x + 1 < m_columns)
+            line(at + 1, m_right[at]);
+        if (y + 1 < m_rows)
+            line(place(x, y + 1), m_down[at]);
+    }
+}
+
+Gap LineFinder::gap(const Point& a, const Point& b) const noexcept
+{
+    // As apart() has it: a step is as long as it is far from the surface, and at most half the way from one place to the other.
+    return {.turn       = std::acos(std::clamp(dot(a.normal, b.normal), -1.f, 1.f)) / k_degree,
+            .turnOfLine = std::acos(k_bent) / k_degree,
+            .step       = std::min(std::max(offPlane(a, b), offPlane(b, a)), length(b.at - a.at) / 2),
+            .stepOfLine = m_step * std::min(a.distance, b.distance)};
 }
 
 /// Whose the line between two rays is, as \p numbers has it for each part.

@@ -12,6 +12,7 @@
 
 #include <glbsketch/drawing.hpp>
 
+#include "inside.hpp"
 #include "line_finder.hpp"
 #include "rays.hpp"
 #include "scene_data.hpp"
@@ -21,7 +22,9 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <thread>
@@ -137,8 +140,9 @@ private:
 /// Draws one picture, a band at a time.
 class Painter {
 public:
-    Painter(const SceneData& scene, const Shot& shot, const DrawOptions& options)
-        : m_scene(scene), m_options(options), m_light(shot.light), m_from(shot.camera.at),
+    /// \param inside To be filled, if there is one.
+    Painter(const SceneData& scene, const Shot& shot, const DrawOptions& options, Inside* inside = nullptr)
+        : m_inside(inside), m_scene(scene), m_options(options), m_light(shot.light), m_from(shot.camera.at),
           m_rays(shot.camera, static_cast<float>(options.width) / static_cast<float>(options.height)), m_kept(seenOf(scene, drawnMask(scene, shot))), m_seen(*m_kept),
           m_sources(sourcesOf(scene, shot)), m_columns(options.width * options.fineness), m_rows(options.height * options.fineness),
           m_line(std::max(1, static_cast<int>(std::lround(options.line * static_cast<float>(options.fineness))))),
@@ -170,7 +174,47 @@ public:
         return true;
     }
 
+    /// \see glbsketch::gapAt()
+    [[nodiscard]] std::optional<Gap> gapAt(int x, int y)
+    {
+        const int          side = m_options.fineness + 1; // the pixel's rays, and the first of the next one's
+        std::vector<Point> met;
+        for (int b = 0; b < side; ++b)
+            for (int a = 0; a < side; ++a)
+                met.push_back(look(x * m_options.fineness + a, y * m_options.fineness + b));
+        std::optional<Gap> most;
+        const auto         take = [&](int from, int to) {
+            const Point &p = met[static_cast<std::size_t>(from)], &q = met[static_cast<std::size_t>(to)];
+            if (!p.met || !q.met)
+                return;
+            const Gap g = m_lines.gap(p, q);
+            if (!most)
+                most = g;
+            most->turn = std::max(most->turn, g.turn);
+            if (g.step * most->stepOfLine > most->step * g.stepOfLine) {
+                most->step       = g.step;
+                most->stepOfLine = g.stepOfLine;
+            }
+        };
+        for (int b = 0; b + 1 < side; ++b)
+            for (int a = 0; a + 1 < side; ++a) {
+                take(b * side + a, b * side + a + 1);
+                take(b * side + a, (b + 1) * side + a);
+            }
+        return most;
+    }
+
 private:
+    /// The time since it was last called, or since the painter was made, is \p stage's.
+    void count(Inside::Time Inside::*stage)
+    {
+        if (!m_inside)
+            return;
+        const auto now = std::chrono::steady_clock::now();
+        m_inside->*stage += now - m_since;
+        m_since = now;
+    }
+
     /// Fills rows \p first to \p last of \p out.
     bool band(const Crew& crew, int first, int last, Drawing& out)
     {
@@ -178,24 +222,33 @@ private:
         const int inked = std::max(0, first * m_options.fineness - (m_line - 1)), lines = last * m_options.fineness;
         m_top            = std::max(0, inked - m_lines.reach());
         const int  bottom = std::min(m_rows, lines + m_lines.reach());
-        const auto count  = static_cast<std::size_t>(bottom - m_top) * static_cast<std::size_t>(m_columns);
-        m_points.resize(count);
-        m_ink.resize(count);
-        m_grid.resize(m_options.grid ? count : 0);
-        m_whose.resize(m_subjects.empty() ? 0 : count);
+        const auto rays   = static_cast<std::size_t>(bottom - m_top) * static_cast<std::size_t>(m_columns);
+        m_points.resize(rays);
+        m_ink.resize(rays);
+        m_grid.resize(m_options.grid ? rays : 0);
+        m_whose.resize(m_subjects.empty() ? 0 : rays);
+        for (auto* away : {&m_strays, &m_slivers})
+            away->resize(pictured() ? rays : 0);
         m_lines.start(m_points, m_top, bottom);
-        const auto looked = crew.each(m_top, bottom, [&](int y) {
+        const bool looked = crew.each(m_top, bottom, [&](int y) {
             for (int x = 0; x < m_columns; ++x)
                 m_points[place(x, y)] = look(x, y);
         });
-        return looked && crew.each(m_top, bottom, [&](int y) { m_lines.compare(y); }) && crew.each(m_top, bottom, [&](int y) { m_lines.findStrays(y); })
+        count(&Inside::looking);
+        const bool lined = looked && crew.each(m_top, bottom, [&](int y) { m_lines.compare(y); }) && crew.each(m_top, bottom, [&](int y) { m_lines.findStrays(y); })
                && crew.each(m_top, bottom, [&](int y) { m_lines.mend(y); })
                && crew.each(inked, std::min(m_rows, lines + 1), [&](int y) { m_lines.joinSlivers(y); })
                && crew.each(inked, lines, [&](int y) {
                       m_lines.ink(y, &m_ink[place(0, y)], m_subjects, m_whose.empty() ? nullptr : &m_whose[place(0, y)]);
                       if (m_options.grid)
                           gridRow(y);
-                  }) && crew.each(first, last, [&](int y) { fillRow(y, out); });
+                  });
+        count(&Inside::lines);
+        const bool filled = lined && crew.each(first, last, [&](int y) { fillRow(y, out); })
+                            && (!pictured() || (crew.each(inked, lines, [&](int y) { m_lines.takenAway(y, &m_strays[place(0, y)], &m_slivers[place(0, y)]); })
+                                                && crew.each(first, last, [&](int y) { tellInside(y); })));
+        count(&Inside::pixels);
+        return filled;
     }
 
     /// Where a ray is kept while its band is drawn.
@@ -213,18 +266,50 @@ private:
         }
     }
 
+    [[nodiscard]] bool pictured() const { return m_inside && m_inside->pictures; }
+
+    /// How dark the line of \p marks is that lies over the ray at \p X, \p Y: as wide as lines are.
+    [[nodiscard]] int most(const std::vector<std::uint8_t>& marks, int X, int Y) const
+    {
+        std::uint8_t found = 0;
+        for (int b = std::max(m_top, Y - m_line + 1); b <= Y; ++b)
+            for (int a = std::max(0, X - m_line + 1); a <= X; ++a)
+                found = std::max(found, marks[place(a, b)]);
+        return found;
+    }
+
+    /// The ray at a pixel's middle.
+    [[nodiscard]] const Point& middleOf(int x, int y) const
+    {
+        const int fine = m_options.fineness;
+        return m_points[place(x * fine + fine / 2, y * fine + fine / 2)];
+    }
+
+    /// Of pixels: the pictures of Inside.
+    void tellInside(int y) const
+    {
+        const int fine = m_options.fineness;
+        for (int x = 0; x < m_options.width; ++x) {
+            const auto   pixel = static_cast<std::size_t>(y) * static_cast<std::size_t>(m_options.width) + static_cast<std::size_t>(x);
+            const Point& p     = middleOf(x, y);
+            m_inside->distance[pixel] = p.met ? p.distance : std::numeric_limits<float>::infinity();
+            m_inside->facing[pixel]   = p.normal;
+            int strays = 0, slivers = 0;
+            for (int Y = y * fine; Y < (y + 1) * fine; ++Y)
+                for (int X = x * fine; X < (x + 1) * fine; ++X) {
+                    strays += most(m_strays, X, Y);
+                    slivers += most(m_slivers, X, Y);
+                }
+            m_inside->strays[pixel]  = static_cast<std::uint8_t>(strays / (fine * fine));
+            m_inside->slivers[pixel] = static_cast<std::uint8_t>(slivers / (fine * fine));
+        }
+    }
+
     /// Of pixels.
     void fillRow(int y, Drawing& out) const
     {
         const int   fine = m_options.fineness;
         const float all  = static_cast<float>(fine * fine);
-        const auto  most = [&](const std::vector<std::uint8_t>& marks, int X, int Y) {
-            std::uint8_t found = 0;
-            for (int b = std::max(m_top, Y - m_line + 1); b <= Y; ++b)
-                for (int a = std::max(0, X - m_line + 1); a <= X; ++a)
-                    found = std::max(found, marks[place(a, b)]);
-            return static_cast<int>(found);
-        };
         for (int x = 0; x < m_options.width; ++x) {
             int   inked = 0, dark = 0, gridded = 0;
             float shut = 0;
@@ -255,7 +340,7 @@ private:
     void tellWhose(int x, int y, std::size_t pixel, Drawing& out) const
     {
         const int    fine   = m_options.fineness;
-        const Point& middle = m_points[place(x * fine + fine / 2, y * fine + fine / 2)];
+        const Point& middle = middleOf(x, y);
         out.seen[pixel]     = middle.met ? m_subjects[middle.part] : std::uint8_t{0};
         int dark = 0;
         for (int b = std::max(m_top, y * fine - m_line + 1); b < (y + 1) * fine; ++b)
@@ -362,6 +447,9 @@ private:
                || (std::fabs(a.normal.z) < k_gridAxis && square(a.at.z) != square(b.at.z));
     }
 
+    Inside* const                         m_inside;
+    std::chrono::steady_clock::time_point m_since = std::chrono::steady_clock::now(); //!< Before what is shown is found.
+
     const SceneData&                m_scene;
     const DrawOptions&              m_options;
     const Light&                    m_light;
@@ -380,7 +468,7 @@ private:
     // Of the band being drawn, for each ray:
     int                       m_top = 0; //!< The band's first row of rays.
     std::vector<Point>        m_points;
-    std::vector<std::uint8_t> m_ink, m_grid, m_whose;
+    std::vector<std::uint8_t> m_ink, m_grid, m_whose, m_strays, m_slivers;
 };
 
 [[nodiscard]] unsigned threadsFor(const DrawOptions& options)
@@ -388,9 +476,8 @@ private:
     return options.threads > 0 ? options.threads : spareThreads();
 }
 
-} // namespace
-
-std::optional<Drawing> draw(const Scene& scene, const Shot& shot, const DrawOptions& options, std::stop_token stop)
+/// \throws std::invalid_argument \see draw()
+void refuseWrong(const DrawOptions& options)
 {
     if (options.width < 1 || options.height < 1)
         throw std::invalid_argument("glbsketch: a picture has at least one pixel");
@@ -402,7 +489,11 @@ std::optional<Drawing> draw(const Scene& scene, const Shot& shot, const DrawOpti
         throw std::invalid_argument("glbsketch: a square of the grid is longer than nothing");
     if (options.subjects.size() > k_mostSubjects)
         throw std::invalid_argument("glbsketch: no more than 255 things are told from the rest");
+}
 
+[[nodiscard]] std::optional<Drawing> drawn(const Scene& scene, const Shot& shot, const DrawOptions& options, const std::stop_token& stop, Inside* inside)
+{
+    refuseWrong(options);
     const auto pixels = static_cast<std::size_t>(options.width) * static_cast<std::size_t>(options.height);
     Drawing    out;
     out.width  = options.width;
@@ -413,8 +504,33 @@ std::optional<Drawing> draw(const Scene& scene, const Shot& shot, const DrawOpti
     out.grid.resize(options.grid ? pixels : 0);
     for (auto* whose : {&out.seen, &out.lined})
         whose->resize(options.subjects.empty() ? 0 : pixels);
-    const bool whole = Painter(scene.data(), shot, options).draw(Crew(threadsFor(options), stop), out);
+    if (inside) {
+        const std::size_t told = inside->pictures ? pixels : 0;
+        *inside                = {.pictures = inside->pictures, .distance = std::vector<float>(told), .facing = std::vector<Vec3>(told),
+                                  .strays = std::vector<std::uint8_t>(told), .slivers = std::vector<std::uint8_t>(told)};
+    }
+    const bool whole = Painter(scene.data(), shot, options, inside).draw(Crew(threadsFor(options), stop), out);
     return whole ? std::optional<Drawing>(std::move(out)) : std::nullopt;
+}
+
+} // namespace
+
+std::optional<Drawing> draw(const Scene& scene, const Shot& shot, const DrawOptions& options, std::stop_token stop)
+{
+    return drawn(scene, shot, options, stop, nullptr);
+}
+
+std::optional<Drawing> draw(const Scene& scene, const Shot& shot, const DrawOptions& options, std::stop_token stop, Inside& inside)
+{
+    return drawn(scene, shot, options, stop, &inside);
+}
+
+std::optional<Gap> gapAt(const Scene& scene, const Shot& shot, const DrawOptions& options, int x, int y)
+{
+    refuseWrong(options);
+    DrawOptions bare = options;
+    bare.shade = bare.occlusion = false; // light has no say in lines
+    return Painter(scene.data(), shot, bare).gapAt(x, y);
 }
 
 std::optional<Seen> seenAt(const Scene& scene, const Shot& shot, float aspect, float x, float y)

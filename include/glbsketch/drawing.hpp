@@ -18,6 +18,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <stop_token>
 #include <string>
@@ -83,9 +84,26 @@ struct Seen {
 };
 
 /**
- * \brief What of \p shot is at (\p x, \p y) of its picture, from 0, 0 at the upper left to 1, 1.
- * \param aspect The picture's width by its height.
+ * \class View
+ * \brief A shot, to be asked what is at many points of its picture.
+ *
+ * Making one goes through the whole scene, some 0.3 s for ten million triangles; asking it then costs next to nothing. So it is
+ * kept while the shot stays. A copy shares what was made, and it may be asked from several threads at once.
  */
+class View {
+public:
+    View(const Scene& scene, const Shot& shot, float aspect); //!< \p aspect: the picture's width by its height.
+
+    /// What is at (\p x, \p y) of the picture, from 0, 0 at the upper left to 1, 1.
+    [[nodiscard]] std::optional<Seen> at(float x, float y) const;
+
+private:
+    struct Data;
+
+    std::shared_ptr<const Data> m_data;
+};
+
+/// What a View of \p shot has at (\p x, \p y), for one who asks once.
 [[nodiscard]] std::optional<Seen> seenAt(const Scene& scene, const Shot& shot, float aspect, float x, float y);
 
 } // namespace glbsketch

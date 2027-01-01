@@ -18,7 +18,7 @@ Metres. **Z is up**, x and y lie along the floor. A GLB has y up: its (x, y, z) 
 
 ## A scene
 
-`Scene::read()` takes the bytes of a GLB 2.0 file. A `Scene` never changes, is cheap to copy, and may be used from several threads at
+`Scene::read()` takes the bytes of a GLB 2.0 file, and reads a large one with all the computer's threads but two. A `Scene` never changes, is cheap to copy, and may be used from several threads at
 once.
 
 - **Taken:** the triangles (lists, strips and fans) of the file's default scene, or its first, where the nodes put them, with their
@@ -111,7 +111,8 @@ can leave one out without drawing again. Where nothing is seen, there is nothing
 - **The same input gives the same picture,** however many threads draw it. A picture of any height takes no more than about 200 MB while it is drawn.
 - **It stops** within a few rows when asked to (`std::stop_token`), and then gives nothing.
 
-`seenAt()` tells what object is at a point of the picture, where on it, and how far.
+`View` tells what object is at a point of a shot's picture, where on it, and how far. Making one goes through the whole scene, some 0.3 s for ten million triangles, and asking it
+costs next to nothing: a program keeps it while the shot stays. `seenAt()` makes one for a single question.
 
 ## A check
 
@@ -141,7 +142,9 @@ A scene comes from an assistant, a shop or a stranger. Whatever the bytes are, `
 | `Empty` | there is nothing to draw |
 
 - **`Limits`** bound the file's bytes (256 MiB), the triangles (2 000 000) and the meshes' pieces (100 000), counted as often as they are
-  used: a small file can use one mesh a million times. They are checked before memory is taken for what they count.
+  used: a small file can use one mesh a million times. They are checked before memory is taken for what they count, and the error tells
+  how much there is and the limit, but of the pieces, which are counted no further. The defaults suit a program that says nothing; one that wants larger scenes gives its own. A scene
+  takes some 150 bytes for each triangle, beside the file's bytes while it is read.
   Reading the file's description takes no more than 512 MiB: a few megabytes of JSON can ask for thousands.
 - **Numbers are read the same everywhere:** the decimal mark is a point whatever the program's locale.
 - **Every place read from** is checked to lie within the file and on an address fit for its numbers, in a way no large number can

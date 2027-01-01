@@ -656,6 +656,27 @@ TEST(Draw, ASubjectIsToldFromTheRest)
     EXPECT_EQ(linesAround(at(-1, 3, .59f)), Whose{0}) << "the table before her keeps its own";
 }
 
+TEST(View, AskedOftenItTellsWhatSeenAtDoes)
+{
+    Shot shot;
+    shot.camera                    = aimed(Camera{{1.5f, -2.5f, 1.6f}}, {-1, 1, .8f});
+    const Scene               s    = room();
+    const glbsketch::View     view = [&] { return glbsketch::View(room(), shot, 1.5f); }(); // its scene is not ours to keep
+    constexpr int             k_steps = 12;
+    int                       met     = 0;
+    for (int i = 0; i < k_steps * k_steps; ++i) {
+        const float x = (static_cast<float>(i % k_steps) + .5f) / k_steps, y = (static_cast<float>(i / k_steps) + .5f) / k_steps;
+        const auto  once = seenAt(s, shot, 1.5f, x, y), often = view.at(x, y);
+        ASSERT_EQ(once.has_value(), often.has_value());
+        if (!once)
+            continue;
+        ++met;
+        EXPECT_EQ(once->object, often->object);
+        EXPECT_NEAR(once->distance, often->distance, k_near);
+    }
+    EXPECT_GT(met, k_steps);
+}
+
 TEST(Draw, ItIsTheSameHoweverManyThreadsDrawIt)
 {
     const Scene s = room();

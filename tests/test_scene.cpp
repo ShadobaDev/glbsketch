@@ -422,6 +422,32 @@ TEST(SceneRefuse, NodesThatFormNoTreeAreRefused)
     EXPECT_EQ(refusal(shared.write()), Reason::Damaged);
 }
 
+TEST(SceneRefuse, WhatIsTooLargeIsToldWithItsSizeAndTheLimit)
+{
+    const auto told = [](const Bytes& file, const Limits& limits) -> std::string {
+        try {
+            static_cast<void>(Scene::read(file, limits));
+        } catch (const SceneError& e) {
+            return e.what();
+        }
+        return {};
+    };
+    GlbBuilder b;
+    const int  mesh = square(b); // two triangles
+    for (int i = 0; i < 617; ++i)
+        b.node(withMesh(mesh, "a"));
+    const Bytes file = b.write();
+    Limits      limits;
+    limits.triangles = 999;
+    EXPECT_EQ(told(file, limits), "The scene has 1,234 triangles; the limit is 999.") << "all there are, not as many as were read";
+    limits       = {};
+    limits.parts = 616;
+    EXPECT_EQ(told(file, limits), "The scene has more than 616 parts, the limit.");
+    limits       = {};
+    limits.bytes = file.size() - 1;
+    EXPECT_EQ(told(file, limits), "The file is 1 MB; the limit is 0 MB.");
+}
+
 TEST(SceneRefuse, AFilePastTheLimitsIsRefused)
 {
     GlbBuilder b;

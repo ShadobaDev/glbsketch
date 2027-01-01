@@ -386,9 +386,7 @@ private:
 
 [[nodiscard]] unsigned threadsFor(const DrawOptions& options)
 {
-    constexpr unsigned k_leftFree = 2; // for the program's window and the rest of the computer
-    const unsigned     there      = std::thread::hardware_concurrency();
-    return options.threads > 0 ? options.threads : there > k_leftFree ? there - k_leftFree : 1;
+    return options.threads > 0 ? options.threads : spareThreads();
 }
 
 } // namespace
@@ -420,14 +418,32 @@ std::optional<Drawing> draw(const Scene& scene, const Shot& shot, const DrawOpti
     return whole ? std::optional<Drawing>(std::move(out)) : std::nullopt;
 }
 
+struct View::Data {
+    Data(const Scene& of, const Shot& shot, float aspect)
+        : scene(of), from(shot.camera.at), rays(shot.camera, aspect), seen(scene.data().tree, drawnMask(scene.data(), shot))
+    {
+    }
+
+    const Scene         scene; //!< Kept for as long as this is: the next ones look into it.
+    const Vec3          from;
+    const Rays          rays;
+    const RayTree::Seen seen;
+};
+
+View::View(const Scene& scene, const Shot& shot, float aspect) : m_data(std::make_shared<const Data>(scene, shot, aspect)) {}
+
+std::optional<Seen> View::at(float x, float y) const
+{
+    const Vec3 way = m_data->rays(2 * x - 1, 1 - 2 * y);
+    Hit        hit;
+    if (!m_data->seen.first(m_data->from, way, k_farAway, hit))
+        return std::nullopt;
+    return Seen{m_data->scene.data().triangles[hit.triangle].object, m_data->from + way * hit.distance, hit.distance};
+}
+
 std::optional<Seen> seenAt(const Scene& scene, const Shot& shot, float aspect, float x, float y)
 {
-    const SceneData& data = scene.data();
-    const Vec3       way  = Rays(shot.camera, aspect)(2 * x - 1, 1 - 2 * y);
-    Hit              hit;
-    if (!RayTree::Seen(data.tree, drawnMask(data, shot)).first(shot.camera.at, way, k_farAway, hit))
-        return std::nullopt;
-    return Seen{data.triangles[hit.triangle].object, shot.camera.at + way * hit.distance, hit.distance};
+    return View(scene, shot, aspect).at(x, y);
 }
 
 } // namespace glbsketch

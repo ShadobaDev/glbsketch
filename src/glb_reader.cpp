@@ -64,6 +64,16 @@ constexpr std::string_view k_materialExtensions = "KHR_materials_";
     throw SceneError(Reason::Damaged, "The file is damaged: " + how);
 }
 
+/// \p n as it is read: 10,874,568.
+[[nodiscard]] std::string grouped(std::size_t n)
+{
+    constexpr std::size_t k_group = 3;
+    std::string           out     = std::to_string(n);
+    for (std::size_t at = out.size(); at > k_group;)
+        out.insert(at -= k_group, ",");
+    return out;
+}
+
 /// A node's place in the scene, as cgltf writes one: column by column.
 using Matrix = std::array<float, 16>;
 
@@ -143,7 +153,7 @@ public:
     Reader(std::span<const std::byte> glb, const Limits& limits) : m_limits(limits), m_budget(limits.memory)
     {
         if (glb.size() > limits.bytes)
-            throw SceneError(Reason::TooLarge, "The file is too large.");
+            tooLarge(glb.size(), limits.bytes);
         // cgltf reads numbers where they lie: the file's own alignment only holds from an aligned start.
         if (reinterpret_cast<std::uintptr_t>(glb.data()) % k_widestNumber != 0) {
             m_aligned.assign(glb.begin(), glb.end());
@@ -168,7 +178,9 @@ public:
 
     SceneData read()
     {
-        for (const Root& root : objectRoots())
+        const std::vector<Root> roots = objectRoots();
+        count(roots);
+        for (const Root& root : roots)
             readObject(root);
         if (m_out.triangles.empty())
             throw SceneError(Reason::Empty, "There is nothing to draw in this file.");
@@ -304,22 +316,53 @@ private:
         return roots;
     }
 
-    void readObject(const Root& root)
+    /// Calls \p read for each piece of a mesh at \p root and below it, with its place.
+    template <class Read>
+    void eachPart(const Root& root, const Read& read) const
     {
-        const std::size_t before = m_out.triangles.size();
-        const auto        number = static_cast<std::uint32_t>(m_out.objects.size());
-        Box               box    = emptyBox();
         std::vector<Root> left{root};
         while (!left.empty()) {
             const Root   next = left.back();
             const Matrix here = next.above * placeOf(next.node);
             left.pop_back();
             for (std::size_t i = 0; next.node->mesh && i < next.node->mesh->primitives_count; ++i)
-                readPart(next.node->mesh->primitives[i], here, number, box);
+                read(next.node->mesh->primitives[i], here);
             for (std::size_t i = next.node->children_count; i-- > 0;)
                 if (draws(next.node->children[i]))
                     left.push_back({next.node->children[i], here});
         }
+    }
+
+    /// Of a surface with so many corners.
+    [[nodiscard]] static std::size_t trianglesOf(const cgltf_primitive& piece, std::size_t corners)
+    {
+        return piece.type == cgltf_primitive_type_triangles ? corners / 3 : std::max<std::size_t>(corners, 2) - 2;
+    }
+
+    /// Holds what is to be read against the limits, and takes memory for it: to the end, so that it can be told how much there is.
+    void count(const std::vector<Root>& roots)
+    {
+        std::size_t parts = 0, triangles = 0;
+        for (const Root& root : roots)
+            eachPart(root, [&](const cgltf_primitive& piece, const Matrix&) {
+                if (++parts > m_limits.parts)
+                    throw SceneError(Reason::TooLarge, "The scene has more than " + grouped(m_limits.parts) + " parts, the limit.");
+                if (isSurface(piece))
+                    triangles += trianglesOf(piece, piece.indices ? Values(*m_file, *piece.indices, cgltf_type_scalar).count()
+                                                                  : Values(*m_file, *cgltf_find_accessor(&piece, cgltf_attribute_type_position, 0), cgltf_type_vec3).count());
+            });
+        if (triangles > m_limits.triangles)
+            throw SceneError(Reason::TooLarge, "The scene has " + grouped(triangles) + " triangles; the limit is " + grouped(m_limits.triangles) + ".");
+        m_out.triangles.reserve(triangles);
+        m_out.flat.reserve(triangles);
+    }
+
+    void readObject(const Root& root)
+    {
+        const std::size_t before = m_out.triangles.size();
+        const auto        number = static_cast<std::uint32_t>(m_out.objects.size());
+        Box               box    = emptyBox();
+        eachPart(root, [&](const cgltf_primitive& piece, const Matrix& here) { readPart(piece, here, number, box); });
         if (m_out.triangles.size() == before)
             return;
         const std::string said = root.node->name ? jsonText(root.node->name) : std::string();
@@ -341,8 +384,7 @@ private:
     /// Adds the triangles of one piece of a mesh.
     void readPart(const cgltf_primitive& piece, const Matrix& place, std::uint32_t object, Box& box)
     {
-        if (++m_parts > m_limits.parts)
-            throw SceneError(Reason::TooLarge, "The scene has too many parts.");
+        const std::uint32_t part = m_parts++;
         if (!isSurface(piece))
             return;
         const bool            strip = piece.type == cgltf_primitive_type_triangle_strip, fan = piece.type == cgltf_primitive_type_triangle_fan;
@@ -359,10 +401,7 @@ private:
             damaged("its corners are not counted in whole numbers.");
 
         const std::size_t corners   = indices ? indices->count() : positions.count();
-        const std::size_t triangles = strip || fan ? std::max<std::size_t>(corners, 2) - 2 : corners / 3;
-        if (triangles > m_limits.triangles - m_triangles)
-            throw SceneError(Reason::TooLarge, "The scene has too many triangles.");
-        m_triangles += triangles;
+        const std::size_t triangles = trianglesOf(piece, corners);
 
         // Normals keep square to a surface that is stretched when turned by this, not by the place itself.
         const std::array<Vec3, 3> axes{column(place, 0), column(place, 1), column(place, 2)};
@@ -370,7 +409,6 @@ private:
         const float               way = dot(axes[0], square[0]) < 0 ? -1.f : 1.f; // mirrored, all of it would face inwards
         const auto                by = [](const std::array<Vec3, 3>& m, Vec3 v) { return m[0] * v.x + m[1] * v.y + m[2] * v.z; };
 
-        const auto part = static_cast<std::uint32_t>(m_parts - 1);
         for (std::size_t t = 0; t < triangles; ++t) {
             // In a strip every other triangle runs the other way round.
             const std::array<std::size_t, 3> which = fan     ? std::array<std::size_t, 3>{0, t + 1, t + 2}
@@ -425,11 +463,17 @@ private:
     std::unique_ptr<cgltf_data, Free> m_file;
     std::vector<bool>                 m_solid; //!< For each mesh, whether it has triangles.
     std::vector<bool>                 m_draws; //!< For each node, see draws().
-    std::size_t                       m_parts = 0, m_triangles = 0; //!< Read so far, against the limits.
+    std::uint32_t                     m_parts = 0; //!< Read so far.
     SceneData                         m_out;
 };
 
 } // namespace
+
+void tooLarge(std::size_t bytes, std::size_t most)
+{
+    constexpr std::size_t k_megabyte = std::size_t{1} << 20; // the one up of the file and the one down of the limit: never the same
+    throw SceneError(Reason::TooLarge, "The file is " + grouped(bytes / k_megabyte + 1) + " MB; the limit is " + grouped(most / k_megabyte) + " MB.");
+}
 
 SceneData readGlb(std::span<const std::byte> glb, const Limits& limits)
 {

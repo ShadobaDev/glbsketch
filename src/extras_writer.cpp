@@ -12,6 +12,8 @@
 
 #include <glbsketch/scene.hpp>
 
+#include "glb_reader.hpp"
+
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
@@ -196,8 +198,8 @@ std::vector<std::byte> withExtras(std::span<const std::byte> glb, std::size_t no
     json.erase(json.find_last_not_of(' ') + 1); // what fills it up to whole numbers
     json.resize((json.size() + k_number - 1) / k_number * k_number, ' ');
     const std::size_t size = k_heading + k_chunkHeading + json.size() + (glb.size() - after);
-    if (size > std::min<std::size_t>(limits.bytes, std::numeric_limits<std::uint32_t>::max()))
-        throw SceneError(Reason::TooLarge, "The file would be too large.");
+    if (const auto most = std::min<std::size_t>(limits.bytes, std::numeric_limits<std::uint32_t>::max()); size > most)
+        tooLarge(size, most);
     std::vector<std::byte> out(glb.begin(), glb.begin() + k_lengthAt);
     out.reserve(size);
     put(out, size);

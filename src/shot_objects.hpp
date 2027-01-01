@@ -19,6 +19,7 @@
 
 #include <cstddef>
 #include <map>
+#include <memory>
 #include <string_view>
 
 namespace glbsketch {
@@ -28,6 +29,9 @@ namespace glbsketch {
 
 /// For each object, whether \p shot draws it. \see drawnObjects()
 [[nodiscard]] Mask drawnMask(const SceneData& scene, const Shot& shot);
+
+/// The tree with the objects of \p mask to be seen: the last one, if it was of the same.
+[[nodiscard]] std::shared_ptr<const RayTree::Seen> seenOf(const SceneData& scene, const Mask& mask);
 
 /// Leaves out of \p mask the objects \p p is inside of: in their material, not in a room they are the walls of.
 void dropAround(const SceneData& scene, Vec3 p, Mask& mask);

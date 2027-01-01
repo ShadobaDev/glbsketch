@@ -73,6 +73,22 @@ TEST(RayTree, ARayMeetsWhatTryingEveryTriangleFinds)
     EXPECT_GT(met, 100);
 }
 
+TEST(RayTree, ItIsTheSameHoweverManyThreadsBuildIt)
+{
+    const auto    triangles = scattered(40'000, 1); // enough for several to have a part of
+    const RayTree one(triangles, 1), many(triangles, 7);
+    EXPECT_EQ(one.depth(), many.depth());
+    const RayTree::Seen                   a(one, {1}), b(many, {1});
+    std::mt19937                          random(13);
+    std::uniform_real_distribution<float> way(-1, 1);
+    for (int i = 0; i < 1000; ++i) {
+        const Vec3 from{way(random), way(random), way(random)}, to = unit({way(random), way(random), way(random)});
+        Hit        first, second;
+        ASSERT_EQ(a.first(from, to, k_farAway, first), b.first(from, to, k_farAway, second));
+        ASSERT_EQ(first.triangle, second.triangle);
+    }
+}
+
 TEST(RayTree, ASceneMadeToNestDeepDoesNot)
 {
     // Each twice as far as the one before: cut where they lie best, they would part one at a time.

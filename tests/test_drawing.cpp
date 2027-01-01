@@ -20,6 +20,7 @@
 #include <optional>
 #include <stop_token>
 #include <string>
+#include <thread>
 #include <type_traits>
 #include <vector>
 
@@ -654,6 +655,30 @@ TEST(Draw, ASubjectIsToldFromTheRest)
     EXPECT_EQ(linesAround(at(-1.39f, 5, 1)), Whose{2}) << "before the wall and the floor far behind, the line is hers";
     EXPECT_EQ(linesAround(at(1.4f, 5, .02f)), Whose{3}) << "where he stands on the floor it is his, though the floor there is nearer";
     EXPECT_EQ(linesAround(at(-1, 3, .59f)), Whose{0}) << "the table before her keeps its own";
+}
+
+TEST(Draw, WhatWasSeenBeforeIsNotSeenNow)
+{
+    const Scene s = room();
+    Shot        with, without;
+    with.camera = without.camera = aimed(Camera{{1.5f, -2.5f, 1.6f}}, {-1, 1, .8f});
+    without.hidden               = {"Mara"};
+    const DrawOptions o          = small(80, 60);
+    const auto        sees       = [&](const Shot& shot) { return *draw(s, shot, o); };
+    const Drawing     first = sees(with), other = sees(without);
+    EXPECT_NE(first.ink, other.ink);
+    EXPECT_EQ(sees(with).ink, first.ink);
+    EXPECT_EQ(sees(without).ink, draw(room(), without, o)->ink) << "as in a scene that showed nothing else before";
+
+    // And from several threads at once, each with its own.
+    std::vector<std::thread> threads;
+    for (int i = 0; i < 4; ++i)
+        threads.emplace_back([&, i] {
+            for (int n = 0; n < 5; ++n)
+                EXPECT_EQ(sees(i % 2 ? with : without).ink, (i % 2 ? first : other).ink);
+        });
+    for (std::thread& t : threads)
+        t.join();
 }
 
 TEST(Draw, ItIsTheSameHoweverManyThreadsDrawIt)

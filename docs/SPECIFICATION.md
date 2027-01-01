@@ -6,8 +6,9 @@ What glbsketch does and what must not break. It describes the code as it is; wha
 
 A static C++20 library, namespace `glbsketch`. A program hands it a scene file it holds in memory and asks for its picture from a camera.
 
-**The library guarantees:** a file is read, or refused with a reason; no other file, no window, no network is ever touched; nothing is
-kept between calls; the same input gives the same answer.
+**The library guarantees:** a file is read, or refused with a reason; no other file, no window, no network is ever touched; the same
+input gives the same answer. Nothing is kept between calls but, within a scene, what of it was seen last: a camera that moves sees the same things, and is not
+to wait for a look at every triangle each time.
 
 **The program owns:** where scenes and shots are kept, the window, the mouse and keys and how fast one walks, the colours, and every
 word about comics, pages and panels: the library knows none of them.
@@ -18,7 +19,7 @@ Metres. **Z is up**, x and y lie along the floor. A GLB has y up: its (x, y, z) 
 
 ## A scene
 
-`Scene::read()` takes the bytes of a GLB 2.0 file. A `Scene` never changes, is cheap to copy, and may be used from several threads at
+`Scene::read()` takes the bytes of a GLB 2.0 file, and reads a large one with all the computer's threads but two. A `Scene` never changes, is cheap to copy, and may be used from several threads at
 once.
 
 - **Taken:** the triangles (lists, strips and fans) of the file's default scene, or its first, where the nodes put them, with their
@@ -141,7 +142,9 @@ A scene comes from an assistant, a shop or a stranger. Whatever the bytes are, `
 | `Empty` | there is nothing to draw |
 
 - **`Limits`** bound the file's bytes (256 MiB), the triangles (2 000 000) and the meshes' pieces (100 000), counted as often as they are
-  used: a small file can use one mesh a million times. They are checked before memory is taken for what they count.
+  used: a small file can use one mesh a million times. They are checked before memory is taken for what they count, and the error tells
+  how much there is and the limit, but of the pieces, which are counted no further. The defaults suit a program that says nothing; one that wants larger scenes gives its own. A scene
+  takes some 150 bytes for each triangle, beside the file's bytes while it is read.
   Reading the file's description takes no more than 512 MiB: a few megabytes of JSON can ask for thousands.
 - **Numbers are read the same everywhere:** the decimal mark is a point whatever the program's locale.
 - **Every place read from** is checked to lie within the file and on an address fit for its numbers, in a way no large number can

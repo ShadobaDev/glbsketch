@@ -84,6 +84,8 @@ struct Seen {
 
 /**
  * \brief What of \p shot is at (\p x, \p y) of its picture, from 0, 0 at the upper left to 1, 1.
+ *
+ * It costs next to nothing, but for the first time after other things are hidden or shown than before.
  * \param aspect The picture's width by its height.
  */
 [[nodiscard]] std::optional<Seen> seenAt(const Scene& scene, const Shot& shot, float aspect, float x, float y);

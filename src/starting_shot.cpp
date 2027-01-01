@@ -155,7 +155,7 @@ Shot startingShot(const Scene& scene, Start start, float aspect, Shot from, cons
     Mask       drawn  = drawnMask(data, from);
     const Look look   = start == Start::EyeLevel ? k_eyeLevel : start == Start::Low ? k_low : start == Start::Above ? k_above : k_close;
     const Subject at  = subjectOf(data, drawn, subject);
-    from.camera       = lookingAt(RayTree::Seen(data.tree, drawn), at, look, Camera{});
+    from.camera       = lookingAt(*seenOf(data, drawn), at, look, Camera{});
     return from;
 }
 

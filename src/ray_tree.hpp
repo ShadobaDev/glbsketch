@@ -32,6 +32,9 @@ struct Hit {
 /// A ray looks no farther than this, in metres.
 inline constexpr float k_farAway = 1e9f;
 
+/// Threads for long work: all the computer has but for two, which are for the program's window and all else.
+[[nodiscard]] unsigned spareThreads() noexcept;
+
 /// The number of no object.
 inline constexpr std::uint32_t k_noObject = 0xFFFFFFFF;
 
@@ -49,7 +52,11 @@ public:
     class Seen;
 
     RayTree() = default; //!< To be given a tree: it cannot be asked.
-    explicit RayTree(std::span<const Triangle> triangles); //!< Of at least one.
+    /// Of at least one. \p threads build it, the same one however many; 0: as many as spareThreads() says.
+    explicit RayTree(std::span<const Triangle> triangles, unsigned threads = 0);
+
+    /// Adds to \p out the triangles in the boxes a ray from \p from along \p way goes through: all it crosses, and some it does not.
+    void passing(Vec3 from, Vec3 way, std::vector<std::uint32_t>& out) const;
 
     [[nodiscard]] std::size_t depth() const noexcept { return m_depth; } //!< The most boxes within one another.
 
@@ -66,7 +73,8 @@ private:
     };
 
     static void cover(Box& box, const Leaf& leaf) noexcept;
-    void        split(std::size_t node, std::size_t begin, std::size_t end, std::size_t depth);
+    /// Parts the leaves from \p begin to \p end among boxes in \p node of \p nodes, which grow by them. \return The most boxes within one another.
+    std::size_t split(std::vector<Node>& nodes, std::size_t node, std::size_t begin, std::size_t end, std::size_t depth, unsigned threads);
 
     std::vector<Node> m_nodes;
     std::vector<Leaf> m_leaves;
@@ -84,6 +92,7 @@ public:
 
     /// The first triangle met from \p from along \p way (one long), nearer than \p far. \return Whether there is one.
     [[nodiscard]] bool first(Vec3 from, Vec3 way, float far, Hit& hit) const noexcept;
+    [[nodiscard]] const Mask& mask() const noexcept { return m_mask; }
     /// Whether anything stands in the way, but for the object \p except.
     [[nodiscard]] bool blocked(Vec3 from, Vec3 way, float far, std::uint32_t except = k_noObject) const noexcept;
 

@@ -3,6 +3,14 @@
 Changes between releases, for users of glbsketch. Versioning follows the pre-1.0 rules in
 [TODO.md](TODO.md): breaking changes bump the MINOR, additions and fixes the PATCH.
 
+## [0.2.1] — 2027-01-01
+
+### Changed
+
+- **While the camera moves, a large scene is drawn many times faster,** and `seenAt()` answers at once: what is hidden and shown is gone through only when it changes.
+- **A large scene is read two to three times faster,** by all the computer's threads but two, and takes less memory.
+- **A scene past the limits is told with numbers:** how many triangles it has, or how large the file is, and the limit.
+
 ## [0.2.0] — 2026-12-31
 
 ### Added

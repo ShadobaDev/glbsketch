@@ -17,7 +17,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <future>
 #include <limits>
+#include <thread>
 #include <utility>
 
 namespace glbsketch {
@@ -26,6 +28,7 @@ namespace {
 
 constexpr std::size_t k_fewLeaves = 4;  //!< Not parted further.
 constexpr std::size_t k_bins      = 16; //!< Places tried for a cut along each axis.
+constexpr std::size_t k_forOne    = 1 << 13; //!< Leaves one thread parts sooner than a second one begins.
 
 /// Past this depth triangles are halved by number, not where they lie best: a scene made for it could otherwise nest
 /// them one by one. What is left then halves in at most 32 steps more, so a walk needs no more places than this.
@@ -92,7 +95,14 @@ struct Way {
 
 } // namespace
 
-RayTree::RayTree(std::span<const Triangle> triangles)
+unsigned spareThreads() noexcept
+{
+    constexpr unsigned k_leftFree = 2;
+    const unsigned     there      = std::thread::hardware_concurrency();
+    return there > k_leftFree ? there - k_leftFree : 1;
+}
+
+RayTree::RayTree(std::span<const Triangle> triangles, unsigned threads)
 {
     m_leaves.reserve(triangles.size());
     for (std::size_t i = 0; i < triangles.size(); ++i) {
@@ -100,7 +110,8 @@ RayTree::RayTree(std::span<const Triangle> triangles)
         m_leaves.push_back({t.corners[0], t.corners[1] - t.corners[0], t.corners[2] - t.corners[0], static_cast<std::uint32_t>(i), t.object});
     }
     m_nodes.emplace_back();
-    split(0, 0, m_leaves.size(), 1);
+    m_depth = split(m_nodes, 0, 0, m_leaves.size(), 1, threads > 0 ? threads : spareThreads());
+    m_nodes.shrink_to_fit();
 }
 
 void RayTree::cover(Box& box, const Leaf& leaf) noexcept
@@ -110,18 +121,17 @@ void RayTree::cover(Box& box, const Leaf& leaf) noexcept
     grow(box, leaf.corner + leaf.toThird);
 }
 
-void RayTree::split(std::size_t node, std::size_t begin, std::size_t end, std::size_t depth)
+std::size_t RayTree::split(std::vector<Node>& nodes, std::size_t node, std::size_t begin, std::size_t end, std::size_t depth, unsigned threads)
 {
     const auto centre = [](const Leaf& l) { return l.corner + (l.toSecond + l.toThird) * (1 / 3.f); };
-    m_depth = std::max(m_depth, depth);
     Box box = emptyBox(), centres = emptyBox();
     for (std::size_t i = begin; i < end; ++i) {
         cover(box, m_leaves[i]);
         grow(centres, centre(m_leaves[i]));
     }
-    m_nodes[node] = {box, static_cast<std::uint32_t>(begin), static_cast<std::uint32_t>(end - begin)};
+    nodes[node] = {box, static_cast<std::uint32_t>(begin), static_cast<std::uint32_t>(end - begin)};
     if (end - begin <= k_fewLeaves)
-        return;
+        return depth;
 
     int         axis = -1;
     std::size_t cut  = 0;
@@ -177,12 +187,51 @@ void RayTree::split(std::size_t node, std::size_t begin, std::size_t end, std::s
         if (parted > begin && parted < end)
             middle = parted;
     }
-    const std::size_t two = m_nodes.size();
-    m_nodes.resize(two + 2);
-    m_nodes[node].first = static_cast<std::uint32_t>(two);
-    m_nodes[node].count = 0;
-    split(two, begin, middle, depth + 1);
-    split(two + 1, middle, end, depth + 1);
+    const std::size_t two = nodes.size();
+    nodes.resize(two + 2);
+    nodes[node].first = static_cast<std::uint32_t>(two);
+    nodes[node].count = 0;
+    if (threads < 2 || end - begin <= k_forOne) {
+        const std::size_t deep = split(nodes, two, begin, middle, depth + 1, 1);
+        return std::max(deep, split(nodes, two + 1, middle, end, depth + 1, 1));
+    }
+    // Each side by itself, with threads for its share of the leaves, then one after the other as a single thread would have put them.
+    const auto               share = static_cast<unsigned>(std::size_t{threads} * (middle - begin) / (end - begin));
+    const unsigned           lower = std::clamp(share, 1u, threads - 1);
+    std::array<std::vector<Node>, 2> sides;
+    const auto               side  = [&](std::size_t which, std::size_t from, std::size_t to, unsigned own) {
+        sides[which].resize(1);
+        return split(sides[which], 0, from, to, depth + 1, own);
+    };
+    auto              other = std::async([&] { return side(0, begin, middle, lower); });
+    const std::size_t deep  = side(1, middle, end, threads - lower);
+    const std::size_t most  = std::max(deep, other.get());
+    for (std::size_t which = 0; which < sides.size(); ++which) {
+        const auto moved = static_cast<std::uint32_t>(nodes.size() - 1); // all but the side's own box, which has its place already
+        for (Node& n : sides[which])
+            if (n.count == 0)
+                n.first += moved;
+        nodes[two + which] = sides[which][0];
+        nodes.insert(nodes.end(), sides[which].begin() + 1, sides[which].end());
+        sides[which] = {};
+    }
+    return most;
+}
+
+void RayTree::passing(Vec3 from, Vec3 way, std::vector<std::uint32_t>& out) const
+{
+    const Way                  ray(from, way);
+    std::vector<std::uint32_t> waiting{0};
+    while (!waiting.empty()) {
+        const Node& node = m_nodes[waiting.back()];
+        waiting.pop_back();
+        if (ray.enters(node.box, k_farAway) == k_nowhere)
+            continue;
+        for (std::uint32_t i = node.first; i < node.first + node.count; ++i)
+            out.push_back(m_leaves[i].triangle);
+        if (node.count == 0)
+            waiting.insert(waiting.end(), {node.first, node.first + 1});
+    }
 }
 
 RayTree::Seen::Seen(const RayTree& tree, Mask mask) : m_leaves(tree.m_leaves), m_nodes(tree.m_nodes), m_mask(std::move(mask))
